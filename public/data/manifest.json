@@ -1,0 +1,21 @@
+{
+  "generatedAt": "2026-12-24T22:45:04.807Z",
+  "counts": {
+    "vocabJlpt": 7811,
+    "vocabByLevel": {
+      "N5": 674,
+      "N4": 630,
+      "N3": 1659,
+      "N2": 1778,
+      "N1": 3070
+    },
+    "vocabPtMatched": 7334,
+    "kanjiJlpt": 2383,
+    "kanjiExtra": 10250,
+    "kanjiTotal": 12633,
+    "grammarTotal": 526,
+    "sentencesTotal": 14140,
+    "dictionaryTotal": 23726,
+    "dictionaryPtMatched": 21430
+  }
+}
