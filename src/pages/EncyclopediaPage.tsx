@@ -42,11 +42,16 @@ import {
   JAPANESE_COUNTERS,
   VERB_CONJUGATIONS,
 } from '../data/conjugationAndCounters';
+import {
+  JLPT_EXAM_TRAPS,
+  KEIGO_TABLE,
+  ONOMATOPOEIA_LIST,
+} from '../data/extraContent';
 import { useGame } from '../store/GameContext';
 import { audioEngine } from '../services/audioEngine';
 import { FuriganaText, KanjiDrawCanvas } from '../components/FuriganaText';
 
-type EncTab = 'vocab' | 'kanji' | 'particles' | 'grammar' | 'sentences' | 'kana' | 'guides';
+type EncTab = 'vocab' | 'kanji' | 'particles' | 'grammar' | 'sentences' | 'kana' | 'guides' | 'keigo';
 
 const PAGE_SIZE = 48;
 
@@ -235,6 +240,7 @@ export const EncyclopediaPage: React.FC = () => {
               ['sentences', 'FRASES (14.1k)'],
               ['kana', 'KANA (226)'],
               ['guides', 'CONJUGAÇÕES & CONTADORES'],
+              ['keigo', 'KEIGO, ONOMATOPEIAS & PROVAS'],
             ] as [EncTab, string][]
           ).map(([id, label]) => (
             <button
@@ -255,7 +261,7 @@ export const EncyclopediaPage: React.FC = () => {
         </div>
 
         {/* Search & Filter Row (when applicable) */}
-        {tab !== 'kana' && tab !== 'guides' && (
+        {tab !== 'kana' && tab !== 'guides' && tab !== 'keigo' && (
           <div className="flex flex-col md:flex-row gap-3 pt-1">
             <div className="relative flex-1">
               <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[#00ff41]/60" />
@@ -334,8 +340,15 @@ export const EncyclopediaPage: React.FC = () => {
                             {v.r} {state.settings.showRomaji && <span className="font-mono opacity-70">({v.rm})</span>}
                           </div>
                         </div>
-                        <span className="text-[10px] border border-[#00ff41]/45 px-1.5 py-0.5 font-bold">
-                          {v.lv}
+                        <span className="flex items-center gap-1 shrink-0">
+                          {v.core && (
+                            <span className="text-[9px] bg-[#00ff41] text-[#020802] font-extrabold px-1 py-0.5">
+                              ★ TOP
+                            </span>
+                          )}
+                          <span className="text-[10px] border border-[#00ff41]/45 px-1.5 py-0.5 font-bold">
+                            {v.lv}
+                          </span>
                         </span>
                       </div>
                       <div className="text-sm text-[#00ff41] pt-1">{meaning}</div>
@@ -1034,6 +1047,127 @@ export const EncyclopediaPage: React.FC = () => {
                         {n}
                       </button>
                     ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+      {/* ======================== TAB: KEIGO, ONOMATOPOEIA & EXAM TRAPS ======================== */}
+      {tab === 'keigo' && (
+        <div className="space-y-6">
+          {/* Keigo Table */}
+          <div className="matrix-panel p-4 sm:p-5 space-y-3">
+            <div className="text-sm font-extrabold uppercase tracking-wider text-[#7dff9b]">
+              &gt; KEIGO OBRIGATÓRIO PARA JLPT N4–N2 (敬語: HONORÍFICO vs HUMILDE)
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs border-collapse min-w-[620px]">
+              <thead>
+                <tr className="border-b border-[#00ff41]/50 text-[#7dff9b]">
+                  <th className="py-2 pr-3">Verbo Comum</th>
+                  <th className="py-2 pr-3">Sonkeigo (Eleva o Outro)</th>
+                  <th className="py-2 pr-3">Kenjougo (Abaixa a Si)</th>
+                  <th className="py-2">Dica de Prova JLPT</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#00ff41]/15">
+                {KEIGO_TABLE.map((row) => (
+                  <tr key={row.plain} className="hover:bg-[#061e08]">
+                    <td className="py-2.5 pr-3">
+                      <div className="font-jp font-bold text-sm text-[#7dff9b]">{row.plain}</div>
+                      <div className="text-[11px] opacity-75">{row.meaningPt}</div>
+                    </td>
+                    <td
+                      className="py-2.5 pr-3 font-jp text-sm cursor-pointer hover:text-[#7dff9b]"
+                      onClick={() => row.sonkeigo !== '—' && audioEngine.speakJapanese(row.sonkeigo.split('/')[0])}
+                    >
+                      {row.sonkeigo}
+                    </td>
+                    <td
+                      className="py-2.5 pr-3 font-jp text-sm cursor-pointer hover:text-[#7dff9b]"
+                      onClick={() => row.kenjougo !== '—' && audioEngine.speakJapanese(row.kenjougo.split('/')[0])}
+                    >
+                      {row.kenjougo}
+                    </td>
+                    <td className="py-2.5 text-[11px] text-[#00ff41]/85">{row.examTip}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            </div>
+          </div>
+
+          {/* Exam Traps */}
+          <div className="matrix-panel p-4 sm:p-5 space-y-3">
+            <div className="text-sm font-extrabold uppercase tracking-wider text-[#7dff9b]">
+              &gt; ARMADILHAS CLÁSSICAS QUE MAIS REPROVAM EM PROVAS JLPT ({JLPT_EXAM_TRAPS.length})
+            </div>
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+              {JLPT_EXAM_TRAPS.map((tr) => (
+                <div key={tr.id} className="border border-[#00ff41]/35 bg-[#020c02] p-4 space-y-2 text-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="font-jp text-base font-black text-[#7dff9b]">{tr.pair}</span>
+                    <span className="bg-[#00ff41] text-[#020802] font-bold px-1.5 py-0.5 text-[10px]">{tr.level}</span>
+                  </div>
+                  <div className="font-bold">{tr.summary}</div>
+                  <div className="space-y-1 text-[#00ff41]/85">
+                    <div>• {tr.leftRule}</div>
+                    <div className="font-jp text-[#7dff9b] pl-3">↳ {tr.leftEx}</div>
+                    <div>• {tr.rightRule}</div>
+                    <div className="font-jp text-[#7dff9b] pl-3">↳ {tr.rightEx}</div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Onomatopoeia */}
+          <div className="matrix-panel p-4 sm:p-5 space-y-3">
+            <div className="text-sm font-extrabold uppercase tracking-wider text-[#7dff9b]">
+              &gt; 30 ONOMATOPEIAS ESSENCIAIS DE MANGÁ, ANIME & JLPT (擬音語・擬態語)
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5 text-xs">
+              {ONOMATOPOEIA_LIST.map((o) => (
+                <div key={o.word} className="border border-[#00ff41]/30 bg-[#020c02] p-3 flex flex-col justify-between gap-2">
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between">
+                      <span className="font-jp text-lg font-black text-[#7dff9b]">
+                        {o.word} <span className="font-mono text-[11px] opacity-70">({o.romaji})</span>
+                      </span>
+                      <span className="border border-[#00ff41]/40 px-1.5 text-[10px]">{o.level}</span>
+                    </div>
+                    <div className="font-bold">{o.meaningPt}</div>
+                    <div className="font-jp text-[11px] text-[#7dff9b]/90 pt-1">{o.exampleJa}</div>
+                    <div className="text-[11px] text-[#00ff41]/70">{o.examplePt}</div>
+                  </div>
+                  <div className="flex justify-between pt-1 border-t border-[#00ff41]/15">
+                    <button
+                      type="button"
+                      onClick={() => audioEngine.speakJapanese(o.exampleJa)}
+                      className="matrix-btn px-2 py-1 text-[10px] flex items-center gap-1"
+                    >
+                      <Volume2 className="w-3 h-3" /> OUVIR
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        addAnkiCard({
+                          type: 'vocab',
+                          front: o.word,
+                          reading: o.reading,
+                          romaji: o.romaji,
+                          back: o.meaningPt,
+                          extra: `${o.exampleJa} → ${o.examplePt}`,
+                          audioText: o.exampleJa,
+                          level: o.level,
+                        })
+                      }
+                      className="matrix-btn px-2 py-1 text-[10px] flex items-center gap-1"
+                    >
+                      <BookPlus className="w-3 h-3" /> + ANKI
+                    </button>
                   </div>
                 </div>
               ))}

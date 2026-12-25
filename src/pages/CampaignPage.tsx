@@ -22,7 +22,7 @@ interface Props {
 }
 
 export const CampaignPage: React.FC<Props> = ({ onStartStage, onGoDojo }) => {
-  const { state, isSectorUnlocked, claimDailyQuest } = useGame();
+  const { state, combatStats, isSectorUnlocked, claimDailyQuest } = useGame();
 
   // Default to the highest unlocked sector that isn't 100% cleared
   const defaultSectorIdx = (() => {
@@ -52,17 +52,16 @@ export const CampaignPage: React.FC<Props> = ({ onStartStage, onGoDojo }) => {
           <CharacterPortrait id={sector.guide} size={80} />
           <div className="space-y-1">
             <div className="text-[11px] uppercase tracking-widest text-[#7dff9b] flex items-center gap-2 flex-wrap">
-              <span>[ MAPA DE AKIHABARA // CAMPANHA JRPG ]</span>
+              <span>[ MAPA DE AKIHABARA // COMBATES HARDCORE JRPG ]</span>
               <span className="border border-[#00ff41]/40 px-1.5 py-0.5">
-                RANK CALIBRADO: {state.placement?.rank || 'ZERO'}
+                MÓDULOS: {state.completedModules.length}/10 • ATK {combatStats.atk} | DEF {combatStats.def}
               </span>
             </div>
             <h1 className="text-xl sm:text-2xl font-extrabold glow-text">
-              OPERAÇÃO KOTODAMA — RESTAURE AKIHABARA
+              OPERAÇÃO KOTODAMA — COMBATES DE AKIHABARA
             </h1>
             <p className="text-xs sm:text-sm text-[#00ff41]/80 max-w-2xl">
-              Avance pelos 7 distritos icônicos de Akihabara, derrote os Chefes corrompidos por Mojibake e
-              domine do Hiragana até o JLPT N1! Fases concluídas: <strong>{clearedCount}/{totalStages}</strong>.
+              Combates hardcore! Estude na <strong>Academia</strong>, farme conhecimento/¥, equipe <strong>Armas, Armaduras, Skills e Waifus</strong> e só entre quando estiver preparado! Fases concluídas: <strong>{clearedCount}/{totalStages}</strong>.
             </p>
           </div>
         </div>
@@ -207,7 +206,7 @@ export const CampaignPage: React.FC<Props> = ({ onStartStage, onGoDojo }) => {
                 <Lock className="w-5 h-5 shrink-0" />
                 <span>
                   <strong>SETOR BLOQUEADO:</strong> Derrote o Chefe do setor anterior (
-                  <strong>{SECTORS[selectedSectorIdx - 1]?.name}</strong>) para abrir o firewall deste distrito!
+                  <strong>{SECTORS[selectedSectorIdx - 1]?.name}</strong>) OU passe na Prova de Módulo correspondente na <strong>Academia</strong>!
                 </span>
               </div>
             )}
@@ -253,12 +252,27 @@ export const CampaignPage: React.FC<Props> = ({ onStartStage, onGoDojo }) => {
 
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#00ff41]/20 text-[11px]">
                       <div className="flex flex-wrap gap-2 text-[#7dff9b]">
-                        <span>HP INIMIGO: {st.enemyHp}</span>
-                        <span>• +{st.xpReward} XP</span>
+                        <span>HP:{st.enemyHp}</span>
+                        <span>• ATK:{st.enemyAtk ?? 30}</span>
+                        <span>• DEF:{st.enemyDef ?? 10}</span>
+                        {st.recommendedAtk && (
+                          <span
+                            className={`px-1 border ${
+                              combatStats.atk >= st.recommendedAtk
+                                ? 'border-[#00ff41]/50 text-[#7dff9b]'
+                                : 'border-dashed border-[#00ff41]/70 text-[#00ff41]'
+                            }`}
+                          >
+                            {combatStats.atk >= st.recommendedAtk
+                              ? `✓ ATK REC:${st.recommendedAtk}`
+                              : `⚠ ATK REC:${st.recommendedAtk}`}
+                          </span>
+                        )}
+                        <span>• +{st.xpReward}XP</span>
                         <span>• +¥{st.yenReward}</span>
                         {st.dropRelic && (
                           <span className="inline-flex items-center gap-1 border border-[#00ff41]/50 px-1.5">
-                            <Sparkles className="w-3 h-3" /> Drop: {st.dropRelic.name}
+                            <Sparkles className="w-3 h-3" /> {st.dropRelic.name}
                           </span>
                         )}
                       </div>

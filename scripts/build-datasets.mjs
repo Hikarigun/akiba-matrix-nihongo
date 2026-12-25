@@ -194,10 +194,11 @@ async function main() {
   const kanjiJlpt = [];
   for (let i = 0; i < levels.length; i++) {
     const lv = levels[i].toUpperCase();
+    const lvKanjis = [];
     for (const k of kanjiByLvRaw[i]) {
       jlptKanjiSet.add(k.character);
       const kd = kanjidicMap.get(k.character);
-      kanjiJlpt.push({
+      lvKanjis.push({
         c: k.character,
         lv,
         s: k.strokes ?? kd?.s ?? 0,
@@ -213,6 +214,17 @@ async function main() {
         w: (k.words || []).slice(0, 8),
       });
     }
+    // Sort each JLPT level's kanji by textbook/school grade first, then real frequency, then stroke count!
+    lvKanjis.sort((a, b) => {
+      const ga = a.g ?? 99;
+      const gb = b.g ?? 99;
+      if (ga !== gb) return ga - gb;
+      const fa = a.f ?? 99999;
+      const fb = b.f ?? 99999;
+      if (fa !== fb) return fa - fb;
+      return a.s - b.s;
+    });
+    kanjiJlpt.push(...lvKanjis);
   }
 
   const kanjiExtra = [];
@@ -238,12 +250,76 @@ async function main() {
   await fs.writeFile(path.join(OUT_DIR, 'kanji-extra.json'), JSON.stringify(kanjiExtra));
   console.log(`    Kanji written: ${kanjiJlpt.length} JLPT + ${kanjiExtra.length} extra = ${kanjiJlpt.length + kanjiExtra.length} total!`);
 
-  console.log('[6/6] Building VOCAB, GRAMMAR, SENTENCES, and full DICTIONARY...');
+  console.log('[6/6] Building VOCAB (sorted by textbook & JLPT exam frequency), GRAMMAR, SENTENCES, and full DICTIONARY...');
   const jlptByJmdictId = new Map();
   const jlptByKey = new Map();
   const sentencesMap = new Map();
   const vocabCounts = {};
   let totalPtMatchedVocab = 0;
+
+  // Build frequency priority map from JMdict-eng-common + Genki/Minna core priority words
+  const commonJmdictIds = new Set(jmdictCommon.words.map((w) => Number(w.id)));
+  const TEXTBOOK_PRIORITY_WORDS = [
+    // Genki Cap 1-4 & Minna no Nihongo Core Survival
+    '私', 'あなた', '人', '日本', '日本語', '学生', '先生', '友達', '名前', '仕事',
+    'これ', 'それ', 'あれ', 'どれ', 'ここ', 'そこ', 'あそこ', 'どこ', '何', '誰',
+    '今', '今日', '明日', '昨日', '毎日', '時間', '朝', '昼', '夜', '年',
+    '行く', '来る', '帰る', '食べる', '飲む', '見る', '聞く', '話す', '読む', '書く',
+    '買う', 'する', 'ある', 'いる', '分かる', '知る', '勉強', '言う', '思う', '作る',
+    '大きい', '小さい', '新しい', '古い', '良い', 'いい', '悪い', '高い', '安い', '面白い',
+    '難しい', '易しい', '好き', '嫌い', '上手', '下手', '元気', '静か', '綺麗', '有名',
+    '水', 'お茶', 'ご飯', '本', '映画', '音楽', '学校', '会社', '家', '駅',
+    '電車', '車', '店', 'お金', '電話', '手紙', '写真', '天気', '雨', '花',
+    '一', '二', '三', '四', '五', '六', '七', '八', '九', '十', '百', '千', '万',
+    '休む', '寝る', '起きる', '働く', '待つ', '持つ', '取る', '使う', '教える', '習う',
+    '入る', '出る', '開ける', '閉める', '始める', '終わる', '遊ぶ', '歩く', '走る', '泳ぐ',
+    // High-frequency N4/N3/N2/N1 textbook cores
+    '必要', '可能', '理由', '経験', '準備', '約束', '意味', '意見', '関係', '問題',
+    '説明', '紹介', '連絡', '相談', '確認', '決定', '計画', '練習', '復習', '予習',
+    '社会', '文化', '歴史', '自然', '科学', '技術', '情報', '環境', '経済', '政治',
+    '表現', '影響', '結果', '目的', '方法', '状況', '状態', '変化', '成長', '成功',
+  ];
+  const priorityIndex = new Map(TEXTBOOK_PRIORITY_WORDS.map((w, idx) => [w, idx]));
+
+  const computeVocabPriority = (v, ptCount) => {
+    // Lower score = appears FIRST (most essential for exams & textbooks)
+    let score = 5000;
+    if (priorityIndex.has(v.word)) {
+      return priorityIndex.get(v.word);
+    }
+    // Common in JMdict gets major boost
+    if (v.jmdict_id && commonJmdictIds.has(Number(v.jmdict_id))) {
+      score -= 1800;
+    }
+    // Term bank popularity score
+    const tbEntry = ptByWordReading.get(`${v.word}|${v.reading}`) || ptByWord.get(v.word);
+    if (tbEntry && typeof tbEntry.score === 'number') {
+      score -= Math.min(800, tbEntry.score * 6);
+    }
+    // Having Tatoeba example sentences means higher practical usage
+    if (v.examples && v.examples.length > 0) {
+      score -= 400 + Math.min(300, v.examples.length * 100);
+    }
+    if (ptCount > 0) score -= 250;
+    // Average kanji frequency (frequent kanjis = frequent textbook words)
+    let kFreqSum = 0;
+    let kFreqCnt = 0;
+    for (const ch of v.word) {
+      const kd = kanjidicMap.get(ch);
+      if (kd?.f) {
+        kFreqSum += kd.f;
+        kFreqCnt++;
+      }
+    }
+    if (kFreqCnt > 0) {
+      score += Math.round((kFreqSum / kFreqCnt) * 0.45);
+    } else {
+      score += 350;
+    }
+    // Shorter everyday words slightly prioritized
+    score += v.word.length * 20;
+    return score;
+  };
 
   for (let i = 0; i < levels.length; i++) {
     const lv = levels[i].toUpperCase();
@@ -281,13 +357,20 @@ async function main() {
         lv,
         pos: (v.pos || []).slice(0, 3),
         ex: exList,
+        _prio: computeVocabPriority(v, pt.length),
       };
       outVocab.push(item);
       if (v.jmdict_id) jlptByJmdictId.set(Number(v.jmdict_id), lv);
       jlptByKey.set(`${v.word}|${v.reading}`, item);
     }
-    vocabCounts[lv] = outVocab.length;
-    await fs.writeFile(path.join(OUT_DIR, `vocab-${levels[i]}.json`), JSON.stringify(outVocab));
+    // Sort by pedagogical / exam frequency priority!
+    outVocab.sort((a, b) => a._prio - b._prio);
+    const cleanedVocab = outVocab.map(({ _prio, ...rest }, idx) => ({
+      ...rest,
+      core: idx < 120 ? true : undefined,
+    }));
+    vocabCounts[lv] = cleanedVocab.length;
+    await fs.writeFile(path.join(OUT_DIR, `vocab-${levels[i]}.json`), JSON.stringify(cleanedVocab));
   }
 
   // Grammar (526 entries)

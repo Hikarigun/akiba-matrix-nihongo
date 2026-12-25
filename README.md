@@ -6,25 +6,23 @@ Uma aplicação web JRPG com estética minimalista **Matrix (verde fósforo e pr
 
 ---
 
-## Conteúdo Completo Integrado
+## Conteúdo Completo Integrado (Ordenado por Frequência em Provas & Livros Didáticos)
 
-- **12.633 Kanjis** — todos os 2.383 kanjis JLPT (N5–N1) + 10.250 kanjis extras do KANJIDIC2 com leituras *On'yomi* / *Kun'yomi*, significados em Português e Inglês, radicais (`kradfile`), traços, palavras compostas e **lousa interativa para praticar desenho**.
-- **23.726 palavras no Dicionário Offline** (21.430 com definições em Português + Inglês) e **7.811 palavras JLPT (N5–N1)** com leitura kana, romaji e frases de exemplo com furigana.
-- **Todas as Partículas Japonesas** — guia completo em PT-BR (Caso/Estruturais, Tópico/Ênfase, Conjunção, Finais de frase, Limite/Grau e Compostas N3–N1) com armadilhas comuns e exercícios Cloze.
-- **526 pontos gramaticais JLPT (N5–N1)**.
-- **14.170 frases de exemplo** (14.140 frases reais do Tatoeba com furigana + 30 frases curadas Otaku/Akihabara em PT-BR).
-- **226 Kana completos** (Hiragana & Katakana: básicos, dakuten/handakuten, yōon e katakana estendido com mnemônicos e áudio).
-- **Tabelas de Conjugação Verbal (12 formas)**, Adjetivos `い`/`な` e **12 Contadores Japoneses (助数詞)**.
+- **Academia Estruturada em 10 Módulos Progressivos** (baseados na ordem de **Genki I & II, Minna no Nihongo, Tobira e Shin Kanzen Master**):
+  - Cada módulo possui **Aula Teórica em PT-BR**, **Vocabulário/Kanjis/Partículas mais cobrados em provas**, **Treino Seguro (Farm de Conhecimento sem perder HP)** e **Prova de Conclusão do Módulo** (passar na prova de um módulo conclui automaticamente aquele módulo **e todos os anteriores** + aumenta permanentemente ATK/DEF/HP!).
+- **12.633 Kanjis** — todos os 2.383 kanjis JLPT (N5–N1) ordenados por série escolar e frequência + 10.250 extras do KANJIDIC2 com leituras *On'yomi* / *Kun'yomi*, significados em PT/EN, radicais (`kradfile`) e **lousa interativa de desenho**.
+- **23.726 palavras no Dicionário Offline** (21.430 com definições em Português + Inglês) e **7.811 palavras JLPT (N5–N1)** ordenadas por relevância didática e frequência em provas.
+- **Todas as Partículas Japonesas** em PT-BR com armadilhas clássicas e exercícios Cloze.
+- **526 pontos gramaticais JLPT (N5–N1)**, **Tabela de Keigo (敬語)**, **30 Onomatopeias essenciais (擬音語・擬態語)**, **Armadilhas Clássicas do JLPT**, **Conjugação Verbal (12 formas)** e **Contadores (助数詞)**.
+- **14.170 frases de exemplo** (14.140 frases reais do Tatoeba com furigana + 30 frases Otaku/Akihabara em PT-BR) e **226 Kana completos**.
 
-## Mecânicas de Jogo & Aprendizado
+## Mecânicas de RPG Hardcore, Equipamentos, Skills, Metas & Waifus
 
-- **Teste de Nivelamento Adaptativo** no primeiro acesso (`ZERO`, `N5`, `N4`, `N3`, `N2`, `N1`), adaptando setores da campanha, XP inicial e baralho do Anki.
-- **Campanha JRPG em 7 Setores de Akihabara** (28 fases + 7 Chefes multi-fase com diálogos Visual Novel e relíquias).
-- **7 modos de exercício em batalha**: Múltipla escolha (significado e leitura), Lacuna de Partículas (Cloze), Audição / Listening (`ja-JP` 1.0x e 0.7x), Digitação / Hack de Terminal (Romaji ou Kana IME), Montagem de Frases (ordem SOV) e Decodificação de Kanji.
-- **Áudio & Voz**: sintetizador procedural Web Audio (SFX 8-bit/cyber + BGM Matrix chiptune opcional) + Web Speech API (`ja-JP`).
-- **Anki Integrado (algoritmo SM-2 real)** com baralhos por categoria, captura automática de erros de batalha, importação de pacotes JLPT e atalhos de teclado (`Espaço`, `1`–`4`).
-- **Dicionário Offline** com busca em Kanji, Kana, Romaji, Português, Inglês e **busca de Kanjis por radicais** + decomposição automática dos Kanjis de qualquer palavra.
-- **Dojo & Torre Infinita (Endless Survival)**, **Estatísticas com Heatmap de 84 dias**, **24 Conquistas**, **Loja de Akihabara** e **Backup/Restore do save em JSON**.
+- **Combates Hardcore JRPG**: inimigos e 7 Chefes de Akihabara com armadura (`DEF`), alto dano e **Boss Ultimate Timer** — exigindo farm real de conhecimento, evolução de personagem e estratégia.
+- **Arsenal de Equipamentos & Árvore de Habilidades**: 16 equipamentos (Armas, Armaduras e Acessórios) e 6 Habilidades evoluíveis (`Lv.1 → Lv.5`: *Filtro 50/50*, *Scan Neural*, *Overdrive Kotodama*, *Firewall Aegis*, *Heal.exe*, *Quebra de Firewall*).
+- **Boutique com 37 Waifus Reais de Anime**: recrute com ¥ (*Megumin, Rem, Kurisu Makise, Frieren, Zero Two, 2B, Saber, Makima, Ai Hoshino, Asuka, Rei, Yor Forger, Mai Sakurajima, Marin Kitagawa, Bocchi, Power, Nezuko, Shinobu, Violet Evergarden, Holo*, etc.) — cada uma com frase japonesa falada, **passivos reais**, **Afinidade (Bond Lv.1→10)** e **Habilidade Ultimate exclusiva em batalha**!
+- **Metas de Estudo Diárias Configuráveis** (*Casual / Dedicado / Hardcore JLPT / Personalizado*) com streak e recompensa diária.
+- **Anki Integrado (algoritmo SM-2 real)** + **Dicionário Offline 23.7k** + **Estatísticas com Heatmap de 84 dias** + **31 Conquistas**.
 
 ---
 
@@ -33,12 +31,6 @@ Uma aplicação web JRPG com estética minimalista **Matrix (verde fósforo e pr
 ```bash
 npm install
 npm run dev
-```
-
-Para rebuildar os datasets JSON em `public/data/` a partir das fontes abertas:
-
-```bash
-npm run build:data
 ```
 
 ## Créditos e Licenças dos Dados

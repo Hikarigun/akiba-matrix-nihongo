@@ -1,7 +1,9 @@
 import React, { useMemo } from 'react';
-import { BarChart3, Flame, Trophy, Target, Cpu, RotateCcw } from 'lucide-react';
+import { BarChart3, Flame, Trophy, Target, Cpu } from 'lucide-react';
 import { useGame, xpNeededForLevel } from '../store/GameContext';
 import { SECTORS } from '../data/campaign';
+import { STUDY_MODULES } from '../data/modules';
+import { WAIFU_CATALOG } from '../data/waifus';
 
 const CAT_LABELS: Record<string, string> = {
   kana: 'Kana (Hiragana & Katakana)',
@@ -14,7 +16,7 @@ const CAT_LABELS: Record<string, string> = {
 };
 
 export const StatsPage: React.FC = () => {
-  const { state, resetPlacement } = useGame();
+  const { state, combatStats } = useGame();
 
   const totalAnswers = state.totalCorrect + state.totalWrong;
   const accuracy = totalAnswers > 0 ? Math.round((state.totalCorrect / totalAnswers) * 100) : 0;
@@ -55,16 +57,12 @@ export const StatsPage: React.FC = () => {
             <BarChart3 className="w-6 h-6" /> ESTATÍSTICAS DE {state.playerName}
           </h1>
           <p className="text-xs text-[#00ff41]/75 mt-0.5">
-            Nível {state.level} ({state.title}) • Rank Calibrado: {state.placement?.rank || 'ZERO'} • XP Próximo Nível: {state.xp}/{xpNeededForLevel(state.level)}
+            Nível {state.level} ({state.title}) • Módulos: {state.completedModules.length}/{STUDY_MODULES.length} • Waifus: {state.ownedWaifus.length}/{WAIFU_CATALOG.length} • XP Próximo Nível: {state.xp}/{xpNeededForLevel(state.level)}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={resetPlacement}
-          className="matrix-btn px-3.5 py-2 text-xs flex items-center gap-1.5 self-start"
-        >
-          <RotateCcw className="w-3.5 h-3.5" /> REFAZER TESTE DE NIVELAMENTO
-        </button>
+        <div className="border border-[#00ff41]/50 bg-[#041b06] px-3.5 py-2 text-xs font-bold text-[#7dff9b]">
+          ATK {combatStats.atk} • DEF {combatStats.def} • HP {combatStats.maxHp} • CRIT {combatStats.crit}%
+        </div>
       </div>
 
       {/* Main KPI Grid */}
@@ -167,21 +165,27 @@ export const StatsPage: React.FC = () => {
             </div>
           </div>
 
-          {state.placement && (
-            <div className="matrix-panel p-5 space-y-2 text-xs">
-              <div className="font-bold uppercase tracking-widest text-[#7dff9b]">
-                &gt; DIAGNÓSTICO DO TESTE INICIAL ({state.placement.rank})
-              </div>
-              <div className="grid grid-cols-3 gap-2 pt-1">
-                {Object.entries(state.placement.breakdown).map(([k, v]) => (
-                  <div key={k} className="border border-[#00ff41]/25 p-2 bg-[#020b02] flex justify-between">
-                    <span className="uppercase">{k}</span>
-                    <strong className="text-[#7dff9b]">{v}%</strong>
-                  </div>
-                ))}
-              </div>
+          <div className="matrix-panel p-5 space-y-2 text-xs">
+            <div className="font-bold uppercase tracking-widest text-[#7dff9b]">
+              &gt; PROGRESSO DA ACADEMIA ({state.completedModules.length}/{STUDY_MODULES.length} MÓDULOS)
             </div>
-          )}
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 pt-1">
+              {STUDY_MODULES.map((m) => {
+                const done = state.completedModules.includes(m.id);
+                return (
+                  <div
+                    key={m.id}
+                    className={`border p-2 text-center ${
+                      done ? 'border-[#00ff41] bg-[#062208] text-[#7dff9b] font-bold' : 'border-[#00ff41]/25 bg-[#020b02] opacity-60'
+                    }`}
+                  >
+                    <div>{m.code}</div>
+                    <div className="text-[10px]">{done ? '✓ CLEAR' : m.targetJlpt}</div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
         </div>
       </div>
 

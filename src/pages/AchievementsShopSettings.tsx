@@ -9,7 +9,6 @@ import {
   Download,
   Upload,
   Trash2,
-  RotateCcw,
   Settings as SettingsIcon,
 } from 'lucide-react';
 import { ACHIEVEMENTS, SECTORS, SHOP_ITEMS } from '../data/campaign';
@@ -242,7 +241,7 @@ export const ShopPage: React.FC = () => {
 
 // ======================== SETTINGS PAGE ========================
 export const SettingsPage: React.FC = () => {
-  const { state, setPlayerName, updateSettings, exportSaveJson, importSaveJson, resetPlacement, hardResetSave, pushToast } =
+  const { state, setPlayerName, updateSettings, exportSaveJson, importSaveJson, hardResetSave, pushToast } =
     useGame();
   const [nameInput, setNameInput] = useState(state.playerName);
   const [importText, setImportText] = useState('');
@@ -290,13 +289,6 @@ export const SettingsPage: React.FC = () => {
             className="matrix-btn-solid px-5 py-2 text-xs uppercase font-bold"
           >
             SALVAR NOME
-          </button>
-          <button
-            type="button"
-            onClick={resetPlacement}
-            className="matrix-btn px-4 py-2 text-xs uppercase flex items-center gap-1.5"
-          >
-            <RotateCcw className="w-3.5 h-3.5" /> REFAZER TESTE DE NIVELAMENTO
           </button>
         </div>
       </div>

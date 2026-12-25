@@ -39,6 +39,15 @@ export const DojoPage: React.FC<Props> = ({ onStartCustomBattle }) => {
     isBoss?: boolean;
   }) => {
     audioEngine.playSkill();
+    const maxLvScale = selectedLevels.includes('N1')
+      ? 5
+      : selectedLevels.includes('N2')
+      ? 4
+      : selectedLevels.includes('N3')
+      ? 3
+      : selectedLevels.includes('N4')
+      ? 2
+      : 1;
     const customStage: StageConfig = {
       id: opts.id,
       sectorId: 'dojo',
@@ -46,15 +55,18 @@ export const DojoPage: React.FC<Props> = ({ onStartCustomBattle }) => {
       code: opts.endless ? 'ENDLESS' : 'DOJO',
       title: opts.title,
       jpTitle: opts.jpTitle,
-      description: 'Treinamento personalizado do Dojo de Akihabara.',
+      description: 'Treinamento hardcore do Dojo de Akihabara.',
       isBoss: Boolean(opts.isBoss),
       enemyName: opts.enemyName,
       enemyJpName: opts.enemyJpName,
       enemySprite: opts.isBoss ? 'boss_architect' : 'boss_shogun',
-      enemyHp: opts.enemyHp,
+      enemyHp: Math.round(opts.enemyHp * (1 + (maxLvScale - 1) * 0.65)),
+      enemyAtk: 26 + maxLvScale * 14,
+      enemyDef: 8 + maxLvScale * 12,
+      bossUltimateEvery: opts.isBoss ? 4 : 0,
       recommendedLevel: state.level,
-      xpReward: 160,
-      yenReward: 240,
+      xpReward: 180 + maxLvScale * 90,
+      yenReward: 320 + maxLvScale * 160,
       contentFocus: opts.focus,
       jlptPool: selectedLevels,
       modes: opts.modes,

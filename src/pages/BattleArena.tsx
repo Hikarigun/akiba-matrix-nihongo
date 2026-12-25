@@ -16,14 +16,18 @@ import {
   Trophy,
   CheckCircle2,
   XCircle,
+  Swords,
+  AlertTriangle,
 } from 'lucide-react';
 import { BattleQuestion, StageConfig } from '../types';
 import { generateBattleQuestions } from '../services/battleGenerator';
 import { useGame } from '../store/GameContext';
 import { audioEngine } from '../services/audioEngine';
 import { CharacterPortrait } from '../components/CharacterPortrait';
+import { WaifuPortrait } from '../components/WaifuCardArt';
 import { DialogueModal } from '../components/DialogueModal';
 import { FuriganaText } from '../components/FuriganaText';
+import { WAIFU_CATALOG } from '../data/waifus';
 
 interface Props {
   stage: StageConfig;
@@ -32,7 +36,10 @@ interface Props {
 }
 
 export const BattleArena: React.FC<Props> = ({ stage, endless = false, onExit }) => {
-  const { state, recordAnswer, finishBattle, addAnkiCard, consumeItem } = useGame();
+  const { state, combatStats, recordAnswer, finishBattle, addAnkiCard, consumeItem } = useGame();
+
+  const activeWaifu = WAIFU_CATALOG.find((w) => w.id === state.equipped.waifuMain) || null;
+  const subWaifu = WAIFU_CATALOG.find((w) => w.id === state.equipped.waifuSub) || null;
 
   const [loading, setLoading] = useState(true);
   const [questions, setQuestions] = useState<BattleQuestion[]>([]);
@@ -45,8 +52,8 @@ export const BattleArena: React.FC<Props> = ({ stage, endless = false, onExit })
   const [bossMidShown, setBossMidShown] = useState(false);
 
   // Combat stats
-  const [playerHp, setPlayerHp] = useState(state.maxHp);
-  const [playerSp, setPlayerSp] = useState(state.maxSp);
+  const [playerHp, setPlayerHp] = useState(combatStats.maxHp);
+  const [playerSp, setPlayerSp] = useState(combatStats.maxSp);
   const [enemyHp, setEnemyHp] = useState(stage.enemyHp);
   const [combo, setCombo] = useState(0);
   const [maxCombo, setMaxCombo] = useState(0);
@@ -54,6 +61,19 @@ export const BattleArena: React.FC<Props> = ({ stage, endless = false, onExit })
   const [wrongCount, setWrongCount] = useState(0);
   const [tookDamage, setTookDamage] = useState(false);
   const [endlessWave, setEndlessWave] = useState(1);
+
+  // Hardcore RPG Turn Mechanics
+  const baseEnemyAtk = stage.enemyAtk ?? (stage.isBoss ? 48 : 30);
+  const baseEnemyDef = stage.enemyDef ?? (stage.isBoss ? 18 : 10);
+  const ultInterval = stage.bossUltimateEvery ?? (stage.isBoss ? 4 : 0);
+
+  const [shieldCharges, setShieldCharges] = useState(0);
+  const [overdriveTurns, setOverdriveTurns] = useState(0);
+  const [overdriveMult, setOverdriveMult] = useState(2.0);
+  const [armorBreakTurns, setArmorBreakTurns] = useState(0);
+  const [armorBreakPct, setArmorBreakPct] = useState(0);
+  const [bossUltCountdown, setBossUltCountdown] = useState(ultInterval);
+  const [xpBuffActive, setXpBuffActive] = useState(false);
 
   // Active turn state
   const [answered, setAnswered] = useState<'correct' | 'wrong' | null>(null);
@@ -65,15 +85,12 @@ export const BattleArena: React.FC<Props> = ({ stage, endless = false, onExit })
   const [listeningRevealed, setListeningRevealed] = useState(false);
   const [hintRevealed, setHintRevealed] = useState(false);
 
-  // Buffs & FX
-  const [shieldActive, setShieldActive] = useState(false);
-  const [doubleNextDmg, setDoubleNextDmg] = useState(false);
-  const [xpBuffActive, setXpBuffActive] = useState(false);
+  // FX
   const [enemyShake, setEnemyShake] = useState(false);
   const [playerShake, setPlayerShake] = useState(false);
   const [floatingDmg, setFloatingDmg] = useState<{ text: string; id: number } | null>(null);
   const [battleLog, setBattleLog] = useState<string[]>([
-    `> ENCONTRO INICIADO: ${stage.enemyName} (${stage.enemyJpName})`,
+    `> ENCONTRO HARDCORE: ${stage.enemyName} (ATK ${baseEnemyAtk} | DEF ${baseEnemyDef})`,
   ]);
   const [resultScreen, setResultScreen] = useState<{
     won: boolean;
@@ -88,14 +105,13 @@ export const BattleArena: React.FC<Props> = ({ stage, endless = false, onExit })
   const q = questions[qIdx];
 
   const loadMoreQuestions = useCallback(async () => {
-    const batch = await generateBattleQuestions({
+    return generateBattleQuestions({
       contentFocus: stage.contentFocus,
       jlptPool: stage.jlptPool,
       modes: stage.modes,
       meaningLang: state.settings.meaningLang,
-      count: 18,
+      count: 20,
     });
-    return batch;
   }, [stage.contentFocus, stage.jlptPool, stage.modes, state.settings.meaningLang]);
 
   useEffect(() => {
@@ -111,7 +127,6 @@ export const BattleArena: React.FC<Props> = ({ stage, endless = false, onExit })
     };
   }, [loadMoreQuestions]);
 
-  // Auto-speak listening questions & focus typing input
   useEffect(() => {
     if (!q || activeDialogue || resultScreen || loading) return;
     if (q.mode === 'listening' && q.audioText) {
@@ -124,18 +139,30 @@ export const BattleArena: React.FC<Props> = ({ stage, endless = false, onExit })
     }
   }, [q, activeDialogue, resultScreen, loading]);
 
-  const addLog = (msg: string) => setBattleLog((prev) => [msg, ...prev].slice(0, 6));
+  const addLog = (msg: string) => setBattleLog((prev) => [msg, ...prev].slice(0, 7));
+
+  const effectiveEnemyDef = (() => {
+    const phase2Def = bossMidShown ? Math.round(baseEnemyDef * 1.2) : baseEnemyDef;
+    const waveDef = endless ? Math.round(phase2Def * (1 + (endlessWave - 1) * 0.22)) : phase2Def;
+    if (armorBreakTurns > 0) return Math.max(0, Math.round(waveDef * (1 - armorBreakPct)));
+    return waveDef;
+  })();
+
+  const effectiveEnemyAtk = (() => {
+    const p2 = bossMidShown ? Math.round(baseEnemyAtk * 1.18) : baseEnemyAtk;
+    return endless ? Math.round(p2 * (1 + (endlessWave - 1) * 0.2)) : p2;
+  })();
 
   const concludeBattle = useCallback(
     (won: boolean, finalCorrect: number, finalWrong: number, finalMaxCombo: number, tookHit: boolean) => {
       const total = Math.max(1, finalCorrect + finalWrong);
       const accuracy = Math.round((finalCorrect / total) * 100);
-      const baseXp = endless ? finalCorrect * 22 + endlessWave * 40 : won ? stage.xpReward : Math.round(stage.xpReward * 0.25);
-      const baseYen = endless ? finalCorrect * 26 + endlessWave * 50 : won ? stage.yenReward : Math.round(stage.yenReward * 0.2);
-      const accuracyBonus = accuracy >= 90 ? 1.2 : 1;
-      const buffMult = xpBuffActive ? 1.5 : 1;
-      const xpEarned = Math.round(baseXp * accuracyBonus * buffMult);
-      const yenEarned = Math.round(baseYen * accuracyBonus);
+      const baseXp = endless ? finalCorrect * 28 + endlessWave * 65 : won ? stage.xpReward : Math.round(stage.xpReward * 0.22);
+      const baseYen = endless ? finalCorrect * 35 + endlessWave * 90 : won ? stage.yenReward : Math.round(stage.yenReward * 0.22);
+      const accuracyBonus = accuracy >= 90 ? 1.25 : 1;
+      const buffMult = xpBuffActive ? 1.6 : 1;
+      const xpRaw = Math.round(baseXp * accuracyBonus * buffMult);
+      const yenRaw = Math.round(baseYen * accuracyBonus);
 
       const res = finishBattle({
         stageId: endless ? undefined : stage.id,
@@ -146,24 +173,22 @@ export const BattleArena: React.FC<Props> = ({ stage, endless = false, onExit })
         accuracy,
         maxCombo: finalMaxCombo,
         questionsAnswered: finalCorrect + finalWrong,
-        xpEarned,
-        yenEarned,
+        xpEarned: xpRaw,
+        yenEarned: yenRaw,
         dropRelicId: won ? stage.dropRelic?.id : undefined,
       });
 
       if (won) {
         audioEngine.playVictory();
-        if (stage.outroDialogue?.length) {
-          setActiveDialogue('outro');
-        }
+        if (stage.outroDialogue?.length) setActiveDialogue('outro');
       } else {
         audioEngine.playDefeat();
       }
 
       setResultScreen({
         won,
-        xpEarned,
-        yenEarned,
+        xpEarned: res.finalXp,
+        yenEarned: res.finalYen,
         accuracy,
         leveledUp: res.leveledUp,
         newLevel: res.newLevel,
@@ -172,16 +197,86 @@ export const BattleArena: React.FC<Props> = ({ stage, endless = false, onExit })
     [endless, endlessWave, finishBattle, stage, xpBuffActive]
   );
 
+  const dealDirectEnemyDamage = useCallback(
+    (rawDmg: number, label: string, curCorrect: number, curWrong: number, curMaxCombo: number, curTookHit: boolean) => {
+      const nextHp = Math.max(0, enemyHp - rawDmg);
+      setEnemyHp(nextHp);
+      setEnemyShake(true);
+      setFloatingDmg({ text: `${label} -${rawDmg}!`, id: Date.now() });
+      window.setTimeout(() => setEnemyShake(false), 360);
+
+      if (
+        stage.isBoss &&
+        !bossMidShown &&
+        nextHp > 0 &&
+        nextHp <= stage.enemyHp * 0.5 &&
+        stage.bossMidDialogue?.length
+      ) {
+        setBossMidShown(true);
+        audioEngine.playBossAlert();
+        setActiveDialogue('boss_mid');
+      }
+
+      if (nextHp <= 0) {
+        if (endless) {
+          const nextWave = endlessWave + 1;
+          setEndlessWave(nextWave);
+          setEnemyHp(Math.round(stage.enemyHp * (1 + nextWave * 0.32)));
+          setPlayerHp((hp) => Math.min(combatStats.maxHp, hp + Math.round(combatStats.maxHp * 0.25)));
+          addLog(`> WAVE ${endlessWave} LIMPA! +25% HP! Inimigo Wave ${nextWave} apareceu!`);
+          audioEngine.playSkill();
+        } else {
+          window.setTimeout(() => {
+            concludeBattle(true, curCorrect, curWrong, curMaxCombo, curTookHit);
+          }, 680);
+        }
+      }
+      return nextHp;
+    },
+    [bossMidShown, combatStats.maxHp, concludeBattle, endless, endlessWave, enemyHp, stage]
+  );
+
+  const applyEnemyHitToPlayer = useCallback(
+    (incomingAtk: number, attackName: string, nextCorrect: number, nextWrong: number, nextMaxCombo: number) => {
+      if (shieldCharges > 0) {
+        setShieldCharges((c) => Math.max(0, c - 1));
+        const aegisLv = state.skillLevels.sk_aegis || 0;
+        if (aegisLv >= 5) {
+          setEnemyHp((eh) => Math.max(1, eh - 50));
+          addLog(`> 🛡 ESCUDO BLOQUEOU ${attackName} e refletiu 50 de dano!`);
+        } else {
+          addLog(`> 🛡 ESCUDO BLOQUEOU 100% de ${attackName}! (Cargas: ${shieldCharges - 1})`);
+        }
+        audioEngine.playSkill();
+        return playerHp;
+      }
+
+      // DEF mitigates enemy damage meaningfully, encouraging gear & module progression!
+      const mitigated = Math.max(8, Math.round(incomingAtk - combatStats.def * 0.72));
+      const nextHp = Math.max(0, playerHp - mitigated);
+      setPlayerHp(nextHp);
+      setTookDamage(true);
+      setPlayerShake(true);
+      window.setTimeout(() => setPlayerShake(false), 360);
+      audioEngine.playDamage();
+      addLog(`> ☠ ${attackName}: -${mitigated} HP! (DEF mitigou ${Math.max(0, incomingAtk - mitigated)})`);
+
+      if (nextHp <= 0) {
+        window.setTimeout(() => {
+          concludeBattle(false, nextCorrect, nextWrong, nextMaxCombo, true);
+        }, 680);
+      }
+      return nextHp;
+    },
+    [combatStats.def, concludeBattle, playerHp, shieldCharges, state.skillLevels.sk_aegis]
+  );
+
   const resolveAnswer = useCallback(
     (isCorrect: boolean, chosenText?: string) => {
       if (!q || answered !== null) return;
       setAnswered(isCorrect ? 'correct' : 'wrong');
       if (chosenText !== undefined) setSelectedChoice(chosenText);
-
-      // Speak Japanese audio after answering so player always reinforces listening!
-      if (q.audioText) {
-        audioEngine.speakJapanese(q.audioText);
-      }
+      if (q.audioText) audioEngine.speakJapanese(q.audioText);
 
       const nextCombo = isCorrect ? combo + 1 : 0;
       const nextMaxCombo = Math.max(maxCombo, nextCombo);
@@ -193,7 +288,6 @@ export const BattleArena: React.FC<Props> = ({ stage, endless = false, onExit })
       setCorrectCount(nextCorrect);
       setWrongCount(nextWrong);
 
-      // Track telemetry + auto-Anki on mistakes
       recordAnswer({
         category: q.category,
         mode: q.mode,
@@ -210,115 +304,100 @@ export const BattleArena: React.FC<Props> = ({ stage, endless = false, onExit })
         mistakeAnki: !isCorrect ? q.ankiPayload : undefined,
       });
 
+      let curEnemyHp = enemyHp;
+      let curPlayerHp = playerHp;
+
       if (isCorrect) {
-        const upgMult = state.upgrades.includes('upg_crit') ? 1.25 : 1;
+        // Hardcore RPG damage formula: ATK vs Enemy DEF!
         const modeBonus = q.mode === 'typing' || q.mode === 'sentence_order' ? 1.3 : 1;
-        const comboMult = 1 + Math.min(nextCombo, 10) * 0.1;
-        const skillMult = doubleNextDmg ? 2 : 1;
-        const baseDmg = 34 + state.level * 2;
-        const dmg = Math.round(baseDmg * upgMult * modeBonus * comboMult * skillMult);
-        const isCrit = doubleNextDmg || nextCombo >= 4 || q.mode === 'typing';
+        const comboMult = 1 + Math.min(nextCombo, 12) * 0.08;
+        const isCrit = Math.random() * 100 < combatStats.crit || overdriveTurns > 0;
+        const critMult = isCrit ? 1.55 : 1.0;
+        const odMult = overdriveTurns > 0 ? overdriveMult : 1.0;
+
+        // If ATK is far below Enemy DEF, damage is heavily resisted (forcing farm/gear/Armor Break!)
+        const rawPower = combatStats.atk * modeBonus * comboMult * critMult * odMult;
+        const defReduction = effectiveEnemyDef * 0.78;
+        const dmg = Math.max(8, Math.round(rawPower - defReduction));
 
         if (isCrit) audioEngine.playCrit();
         else audioEngine.playHit(nextCombo);
 
-        const nextEnemyHp = Math.max(0, enemyHp - dmg);
-        setEnemyHp(nextEnemyHp);
-        setEnemyShake(true);
-        setFloatingDmg({
-          text: isCrit ? `CRITICAL -${dmg}!` : `-${dmg}`,
-          id: Date.now(),
-        });
-        window.setTimeout(() => setEnemyShake(false), 350);
-
-        // Regen SP on hit
-        const spRegen = state.upgrades.includes('upg_sp') ? 10 : 6;
-        setPlayerSp((sp) => Math.min(state.maxSp, sp + spRegen));
-        if (doubleNextDmg) {
-          setPlayerHp((hp) => Math.min(state.maxHp, hp + 15));
-          setDoubleNextDmg(false);
-        }
-
-        addLog(
-          `> ACERTO! ${isCrit ? '[CRIT] ' : ''}Causou ${dmg} de dano! (Combo x${nextCombo})`
+        curEnemyHp = dealDirectEnemyDamage(
+          dmg,
+          overdriveTurns > 0 ? 'OVERDRIVE' : isCrit ? 'CRIT' : 'HIT',
+          nextCorrect,
+          nextWrong,
+          nextMaxCombo,
+          tookDamage
         );
 
-        // Boss Phase 2 Trigger at <= 50% HP
-        if (
-          stage.isBoss &&
-          !bossMidShown &&
-          nextEnemyHp > 0 &&
-          nextEnemyHp <= stage.enemyHp * 0.5 &&
-          stage.bossMidDialogue?.length
-        ) {
-          setBossMidShown(true);
-          audioEngine.playBossAlert();
-          setActiveDialogue('boss_mid');
+        // SP regen & Overdrive drain
+        const spRegen = state.upgrades.includes('upg_sp') ? 13 : 8;
+        setPlayerSp((sp) => Math.min(combatStats.maxSp, sp + spRegen));
+
+        if (overdriveTurns > 0) {
+          const odLv = state.skillLevels.sk_overdrive || 1;
+          const drainHeal = [15, 25, 40, 55, 80][Math.min(4, odLv - 1)];
+          setPlayerHp((hp) => Math.min(combatStats.maxHp, hp + drainHeal));
+          setOverdriveTurns((t) => Math.max(0, t - 1));
         }
 
-        if (nextEnemyHp <= 0) {
-          if (endless) {
-            // Spawn next wave in Endless Dungeon!
-            const nextWave = endlessWave + 1;
-            setEndlessWave(nextWave);
-            setEnemyHp(Math.round(stage.enemyHp * (1 + nextWave * 0.28)));
-            setPlayerHp((hp) => Math.min(state.maxHp, hp + 25));
-            addLog(`> WAVE ${endlessWave} LIMPA! +25 HP! Inimigo Wave ${nextWave} apareceu!`);
-            audioEngine.playSkill();
-          } else {
-            window.setTimeout(() => {
-              concludeBattle(true, nextCorrect, nextWrong, nextMaxCombo, tookDamage);
-            }, 650);
-          }
+        if (dmg <= 15 && effectiveEnemyDef > combatStats.atk * 0.6) {
+          addLog(`> ⚠ ARMADURA RESISTIU (${dmg} dano)! Use Quebra de Firewall ou equipe uma arma mais forte!`);
+        } else {
+          addLog(`> ACERTO! ${isCrit ? '[CRIT] ' : ''}Causou ${dmg} de dano! (Combo x${nextCombo})`);
         }
       } else {
-        // Wrong answer -> Enemy counterattacks!
-        audioEngine.playDamage();
-        if (shieldActive) {
-          setShieldActive(false);
-          addLog(`> ERRO! Mas o AMULETO DE KANDA bloqueou 100% do dano!`);
+        curPlayerHp = applyEnemyHitToPlayer(
+          effectiveEnemyAtk,
+          `Contra-ataque de ${stage.enemyName}`,
+          nextCorrect,
+          nextWrong,
+          nextMaxCombo
+        );
+      }
+
+      // Tick armor break
+      if (armorBreakTurns > 0) setArmorBreakTurns((t) => Math.max(0, t - 1));
+
+      // Boss Ultimate Countdown! (Fires even if you didn't miss, forcing shields/heals/Armor Break!)
+      if (ultInterval > 0 && curEnemyHp > 0 && curPlayerHp > 0) {
+        if (bossUltCountdown <= 1) {
+          setBossUltCountdown(ultInterval);
+          const ultDmg = Math.round(effectiveEnemyAtk * 1.65);
+          window.setTimeout(() => {
+            audioEngine.playBossAlert();
+            applyEnemyHitToPlayer(ultDmg, `ULTIMATE DE ${stage.enemyName}`, nextCorrect, nextWrong, nextMaxCombo);
+          }, 320);
         } else {
-          const enemyAtk = stage.isBoss ? 22 : 16;
-          const nextHp = Math.max(0, playerHp - enemyAtk);
-          setPlayerHp(nextHp);
-          setTookDamage(true);
-          setPlayerShake(true);
-          window.setTimeout(() => setPlayerShake(false), 350);
-          addLog(
-            `> ERRO! ${stage.enemyName} contra-atacou por -${enemyAtk} HP.${
-              state.settings.autoAddMistakesToAnki && q.ankiPayload ? ' [Salvo no Anki]' : ''
-            }`
-          );
-          if (nextHp <= 0) {
-            window.setTimeout(() => {
-              concludeBattle(false, nextCorrect, nextWrong, nextMaxCombo, true);
-            }, 650);
-          }
+          setBossUltCountdown((c) => c - 1);
         }
       }
     },
     [
       answered,
-      bossMidShown,
+      applyEnemyHitToPlayer,
+      armorBreakTurns,
+      bossUltCountdown,
+      combatStats,
       combo,
-      concludeBattle,
       correctCount,
-      doubleNextDmg,
-      endless,
-      endlessWave,
+      dealDirectEnemyDamage,
+      effectiveEnemyAtk,
+      effectiveEnemyDef,
       enemyHp,
       maxCombo,
+      overdriveMult,
+      overdriveTurns,
       playerHp,
       q,
       recordAnswer,
-      shieldActive,
-      stage,
-      state.level,
-      state.maxHp,
-      state.maxSp,
-      state.settings.autoAddMistakesToAnki,
+      stage.enemyName,
+      state.skillLevels.sk_overdrive,
       state.upgrades,
       tookDamage,
+      ultInterval,
       wrongCount,
     ]
   );
@@ -365,7 +444,6 @@ export const BattleArena: React.FC<Props> = ({ stage, endless = false, onExit })
     resolveAnswer(assembled === target, assembled);
   };
 
-  // Keyboard shortcuts (1-4 for options, Enter to advance)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (activeDialogue || resultScreen || !q) return;
@@ -387,76 +465,190 @@ export const BattleArena: React.FC<Props> = ({ stage, endless = false, onExit })
     return () => window.removeEventListener('keydown', onKey);
   }, [activeDialogue, answered, eliminatedOpts, handleNextQuestion, q, resolveAnswer, resultScreen]);
 
-  // === SKILLS ===
+  // === EVOLVABLE SKILLS ===
+  const lvFilter = state.skillLevels.sk_filter || 1;
+  const costFilter = [18, 14, 10, 7][Math.min(3, lvFilter - 1)];
+
+  const lvScan = state.skillLevels.sk_scan || 1;
+  const costScan = [14, 10, 7, 5][Math.min(3, lvScan - 1)];
+
+  const lvOverdrive = state.skillLevels.sk_overdrive || 1;
+  const lvAegis = state.skillLevels.sk_aegis || 0;
+  const lvHeal = state.skillLevels.sk_heal || 0;
+  const lvBreak = state.skillLevels.sk_break || 0;
+
   const useSkill5050 = () => {
-    if (!q?.options || answered !== null || playerSp < 15 || eliminatedOpts.length > 0) return;
+    if (!q?.options || answered !== null || playerSp < costFilter || eliminatedOpts.length > 0) return;
     const wrongs = q.options.filter((o) => o !== q.correctAnswer);
-    const toEliminate = wrongs.slice(0, 2);
-    setEliminatedOpts(toEliminate);
-    setPlayerSp((sp) => sp - 15);
+    setEliminatedOpts(wrongs.slice(0, 2));
+    setPlayerSp((sp) => sp - costFilter);
     audioEngine.playSkill();
-    addLog('> SKILL [50/50 FILTER]: 2 alternativas falsas purgadas!');
+    addLog(`> SKILL [Filtro 50/50 Nv.${lvFilter}]: 2 falsas purgadas!`);
   };
 
-  const useSkillHint = () => {
-    if (!q || answered !== null || playerSp < 10 || hintRevealed) return;
+  const useSkillScan = () => {
+    if (!q || answered !== null || playerSp < costScan || hintRevealed) return;
     setHintRevealed(true);
     setListeningRevealed(true);
-    setPlayerSp((sp) => sp - 10);
+    setPlayerSp((sp) => sp - costScan);
+    const bonusHeal = [0, 5, 12, 20][Math.min(3, lvScan - 1)];
+    if (bonusHeal > 0) setPlayerHp((hp) => Math.min(combatStats.maxHp, hp + bonusHeal));
     audioEngine.playSkill();
     if (q.audioText) audioEngine.speakJapanese(q.audioText, true);
-    addLog('> SKILL [SCAN NEURAL]: Dica e áudio lento ativados!');
+    addLog(`> SKILL [Scan Neural Nv.${lvScan}]: Dica ativada${bonusHeal ? ` +${bonusHeal} HP` : ''}!`);
   };
 
-  const useSkillBankai = () => {
-    if (answered !== null || playerSp < 25 || doubleNextDmg) return;
-    setDoubleNextDmg(true);
-    setPlayerSp((sp) => sp - 25);
+  const useSkillOverdrive = () => {
+    if (answered !== null || playerSp < 26 || overdriveTurns > 0) return;
+    const mult = [2.0, 2.4, 2.8, 3.3, 4.0][Math.min(4, lvOverdrive - 1)];
+    setOverdriveMult(mult);
+    setOverdriveTurns(1);
+    setPlayerSp((sp) => sp - 26);
+    if (lvOverdrive >= 5) {
+      setArmorBreakPct(0.5);
+      setArmorBreakTurns(Math.max(armorBreakTurns, 2));
+    }
     audioEngine.playSkill();
-    addLog('> SKILL [KOTODAMA OVERDRIVE]: Próximo acerto = 2x DANO + 15 HP!');
+    addLog(`> SKILL [Overdrive Nv.${lvOverdrive}]: Próximo acerto = ${mult}x DANO + dreno HP!`);
   };
 
-  // === ITEMS ===
+  const useSkillAegis = () => {
+    if (lvAegis <= 0 || playerSp < 22) return;
+    const charges = [1, 1, 2, 2, 3][Math.min(4, lvAegis - 1)];
+    const heal = [0, 25, 0, 45, 30][Math.min(4, lvAegis - 1)];
+    setShieldCharges((c) => c + charges);
+    if (heal > 0) setPlayerHp((hp) => Math.min(combatStats.maxHp, hp + heal));
+    setPlayerSp((sp) => sp - 22);
+    audioEngine.playSkill();
+    addLog(`> SKILL [Firewall Aegis Nv.${lvAegis}]: +${charges} Escudo(s)${heal ? ` +${heal} HP` : ''}!`);
+  };
+
+  const useSkillHeal = () => {
+    if (lvHeal <= 0 || playerSp < 24 || playerHp >= combatStats.maxHp) return;
+    const pct = [0.3, 0.4, 0.5, 0.65, 0.8][Math.min(4, lvHeal - 1)];
+    const amount = Math.round(combatStats.maxHp * pct);
+    setPlayerHp((hp) => Math.min(combatStats.maxHp, hp + amount));
+    if (lvHeal >= 5) setShieldCharges((c) => c + 1);
+    setPlayerSp((sp) => sp - 24);
+    audioEngine.playSkill();
+    addLog(`> SKILL [Heal.exe Nv.${lvHeal}]: +${amount} HP restaurado!`);
+  };
+
+  const useSkillBreak = () => {
+    if (lvBreak <= 0 || playerSp < 20) return;
+    const pct = [0.4, 0.55, 0.7, 0.85, 1.0][Math.min(4, lvBreak - 1)];
+    const turns = [3, 3, 4, 4, 5][Math.min(4, lvBreak - 1)];
+    const direct = [0, 0, 0, 40, 90][Math.min(4, lvBreak - 1)];
+    setArmorBreakPct(pct);
+    setArmorBreakTurns(turns);
+    if (lvBreak >= 2 && ultInterval > 0) setBossUltCountdown((c) => c + 2);
+    setPlayerSp((sp) => sp - 20);
+    audioEngine.playCrit();
+    addLog(`> SKILL [Quebra de Firewall Nv.${lvBreak}]: -${Math.round(pct * 100)}% DEF por ${turns} turnos!`);
+    if (direct > 0) {
+      dealDirectEnemyDamage(direct, 'BREAK', correctCount, wrongCount, maxCombo, tookDamage);
+    }
+  };
+
+  // === WAIFU ULTIMATE ===
+  const useWaifuUltimate = () => {
+    if (!activeWaifu || playerSp < activeWaifu.ultimateSpCost || resultScreen) return;
+    setPlayerSp((sp) => sp - activeWaifu.ultimateSpCost);
+    audioEngine.playLevelUp();
+    audioEngine.speakJapanese(activeWaifu.quoteJa);
+
+    const t = activeWaifu.ultimateType;
+    const rarityMult =
+      activeWaifu.rarity === 'UR' ? 5.2 : activeWaifu.rarity === 'SSR' ? 4.0 : activeWaifu.rarity === 'SR' ? 3.2 : 2.3;
+
+    if (t === 'explosion') {
+      const dmg = Math.round(combatStats.atk * rarityMult);
+      addLog(`> ★ ULTIMATE [${activeWaifu.name}]: ${activeWaifu.ultimateName}! (${dmg} DANO DIRETO!)`);
+      dealDirectEnemyDamage(dmg, activeWaifu.ultimateName.split(' ')[0].toUpperCase(), correctCount, wrongCount, maxCombo, tookDamage);
+      if (activeWaifu.id === 'w_frieren') {
+        setPlayerHp((hp) => Math.min(combatStats.maxHp, hp + Math.round(combatStats.maxHp * 0.4)));
+      }
+      if (activeWaifu.id === 'w_asuka') setShieldCharges((c) => c + 1);
+    } else if (t === 'heal_strike') {
+      const heal = Math.round(combatStats.maxHp * (activeWaifu.rarity === 'UR' ? 0.85 : activeWaifu.rarity === 'SSR' ? 0.65 : 0.45));
+      const dmg = Math.round(combatStats.atk * (rarityMult * 0.65));
+      setPlayerHp((hp) => Math.min(combatStats.maxHp, hp + heal));
+      if (activeWaifu.id === 'w_rem' || activeWaifu.id === 'w_ai') setShieldCharges((c) => c + 1);
+      addLog(`> ★ ULTIMATE [${activeWaifu.name}]: +${heal} HP & ${dmg} Dano!`);
+      dealDirectEnemyDamage(dmg, 'WAIFU ULT', correctCount, wrongCount, maxCombo, tookDamage);
+    } else if (t === 'aegis_time') {
+      const shields = activeWaifu.rarity === 'SSR' || activeWaifu.rarity === 'UR' ? 3 : 2;
+      const heal = Math.round(combatStats.maxHp * 0.55);
+      setShieldCharges((c) => c + shields);
+      setPlayerHp((hp) => Math.min(combatStats.maxHp, hp + heal));
+      if (ultInterval > 0) setBossUltCountdown((c) => c + 3);
+      addLog(`> ★ ULTIMATE [${activeWaifu.name}]: +${shields} Escudos, +${heal} HP & Chefe atrasado!`);
+    } else if (t === 'armor_pierce') {
+      const dmg = Math.round(combatStats.atk * (rarityMult * 0.85));
+      setArmorBreakPct(1.0);
+      setArmorBreakTurns(4);
+      if (ultInterval > 0) setBossUltCountdown((c) => c + 2);
+      addLog(`> ★ ULTIMATE [${activeWaifu.name}]: 0% DEF no chefe + ${dmg} Dano perfurante!`);
+      dealDirectEnemyDamage(dmg, 'PIERCE', correctCount, wrongCount, maxCombo, tookDamage);
+    } else if (t === 'overdrive') {
+      setOverdriveMult(activeWaifu.rarity === 'UR' ? 2.6 : 2.2);
+      setOverdriveTurns(3);
+      const heal = Math.round(combatStats.maxHp * 0.35);
+      setPlayerHp((hp) => Math.min(combatStats.maxHp, hp + heal));
+      addLog(`> ★ ULTIMATE [${activeWaifu.name}]: OVERDRIVE por 3 turnos + ${heal} HP!`);
+    } else {
+      // drain_crit
+      const dmg = Math.round(combatStats.atk * (rarityMult * 0.88));
+      const heal = Math.round(dmg * 0.42);
+      setPlayerHp((hp) => Math.min(combatStats.maxHp, hp + heal));
+      setArmorBreakPct(0.6);
+      setArmorBreakTurns(3);
+      addLog(`> ★ ULTIMATE [${activeWaifu.name}]: ${dmg} Dano + drenou ${heal} HP!`);
+      dealDirectEnemyDamage(dmg, 'DRAIN CRIT', correctCount, wrongCount, maxCombo, tookDamage);
+    }
+  };
+
+  // === CONSUMABLE ITEMS ===
   const useInventoryItem = (id: 'ramune' | 'boss_coffee' | 'kanda_omamori' | 'matcha_pocky') => {
     if ((state.inventory[id] || 0) <= 0) return;
-    if (id === 'ramune' && playerHp >= state.maxHp) return;
-    if (id === 'boss_coffee' && playerSp >= state.maxSp) return;
-    if (id === 'kanda_omamori' && shieldActive) return;
+    if (id === 'ramune' && playerHp >= combatStats.maxHp) return;
+    if (id === 'boss_coffee' && playerSp >= combatStats.maxSp) return;
     if (id === 'matcha_pocky' && xpBuffActive) return;
     if (!consumeItem(id)) return;
     audioEngine.playSkill();
     if (id === 'ramune') {
-      setPlayerHp((hp) => Math.min(state.maxHp, hp + 50));
-      addLog('> ITEM [Ramune]: +50 HP restaurado!');
+      const heal = Math.round(combatStats.maxHp * 0.45);
+      setPlayerHp((hp) => Math.min(combatStats.maxHp, hp + heal));
+      addLog(`> ITEM [Ramune]: +${heal} HP restaurado!`);
     } else if (id === 'boss_coffee') {
-      setPlayerSp((sp) => Math.min(state.maxSp, sp + 40));
-      addLog('> ITEM [Boss Coffee]: +40 SP restaurado!');
+      const spAdd = Math.round(combatStats.maxSp * 0.5);
+      setPlayerSp((sp) => Math.min(combatStats.maxSp, sp + spAdd));
+      addLog(`> ITEM [Boss Coffee]: +${spAdd} SP restaurado!`);
     } else if (id === 'kanda_omamori') {
-      setShieldActive(true);
-      addLog('> ITEM [Amuleto de Kanda]: Escudo contra próximo erro ativado!');
+      setShieldCharges((c) => c + 2);
+      addLog('> ITEM [Amuleto de Kanda]: +2 Cargas de Escudo!');
     } else if (id === 'matcha_pocky') {
       setXpBuffActive(true);
-      addLog('> ITEM [Pocky de Matcha]: Buff +50% XP ativado para esta batalha!');
+      addLog('> ITEM [Pocky de Matcha]: Buff +60% XP ativado!');
     }
   };
 
   if (loading) {
     return (
       <div className="matrix-panel-bright p-10 text-center space-y-3">
-        <div className="text-xl font-bold animate-blink">CARREGANDO ARENA NEURAL DE AKIHABARA...</div>
-        <p className="text-xs text-[#00ff41]/70">Sincronizando bancos de Kanji, Vocabulário e Partículas...</p>
+        <div className="text-xl font-bold animate-blink">CARREGANDO ARENA HARDCORE DE AKIHABARA...</div>
+        <p className="text-xs text-[#00ff41]/70">Sincronizando equipamentos, Waifus e inimigos...</p>
       </div>
     );
   }
 
-  const enemyMaxHp = endless ? Math.round(stage.enemyHp * (1 + (endlessWave - 1) * 0.28)) : stage.enemyHp;
+  const enemyMaxHp = endless ? Math.round(stage.enemyHp * (1 + (endlessWave - 1) * 0.32)) : stage.enemyHp;
   const enemyHpPct = Math.max(0, Math.min(100, Math.round((enemyHp / enemyMaxHp) * 100)));
-  const playerHpPct = Math.max(0, Math.min(100, Math.round((playerHp / state.maxHp) * 100)));
-  const playerSpPct = Math.max(0, Math.min(100, Math.round((playerSp / state.maxSp) * 100)));
+  const playerHpPct = Math.max(0, Math.min(100, Math.round((playerHp / combatStats.maxHp) * 100)));
+  const playerSpPct = Math.max(0, Math.min(100, Math.round((playerSp / combatStats.maxSp) * 100)));
 
   return (
     <div className="space-y-4">
-      {/* Dialogues */}
       {activeDialogue === 'intro' && stage.introDialogue && (
         <DialogueModal lines={stage.introDialogue} onFinish={() => setActiveDialogue(null)} />
       )}
@@ -469,14 +661,14 @@ export const BattleArena: React.FC<Props> = ({ stage, endless = false, onExit })
 
       {/* Top Battle Header */}
       <div className="flex items-center justify-between gap-2 flex-wrap border-b border-[#00ff41]/30 pb-2">
-        <div className="flex items-center gap-2 text-xs">
+        <div className="flex items-center gap-2 text-xs flex-wrap">
           <span className="px-2 py-0.5 bg-[#00ff41] text-[#020802] font-bold">
-            {endless ? `DUNGEON WAVE ${endlessWave}` : stage.isBoss ? '☠ BOSS BATTLE' : `FASE ${stage.code}`}
+            {endless ? `TORRE WAVE ${endlessWave}` : stage.isBoss ? '☠ HARDCORE BOSS' : `FASE ${stage.code}`}
           </span>
           <span className="font-bold text-[#7dff9b]">{stage.title}</span>
-          {xpBuffActive && (
-            <span className="border border-[#00ff41] px-1.5 py-0.5 text-[10px]">+50% XP BUFF</span>
-          )}
+          <span className="border border-[#00ff41]/40 px-1.5 py-0.5 text-[10px]">
+            SEU ATK:{combatStats.atk} | DEF:{combatStats.def} | CRIT:{combatStats.crit}%
+          </span>
         </div>
         <div className="flex items-center gap-2">
           {endless && !resultScreen && (
@@ -503,23 +695,34 @@ export const BattleArena: React.FC<Props> = ({ stage, endless = false, onExit })
 
       {/* Combatants HUD */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {/* Player HUD */}
+        {/* Player + Active Waifu HUD */}
         <div className={`matrix-panel p-4 space-y-2.5 ${playerShake ? 'animate-shake border-[#7dff9b]' : ''}`}>
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-3">
-              <CharacterPortrait id="player" size={56} />
+              {activeWaifu ? (
+                <WaifuPortrait waifu={activeWaifu} size={62} />
+              ) : (
+                <CharacterPortrait id="player" size={62} />
+              )}
               <div>
-                <div className="text-sm font-bold flex items-center gap-2">
+                <div className="text-sm font-bold flex items-center gap-2 flex-wrap">
                   <span>{state.playerName}</span>
                   <span className="text-[11px] border border-[#00ff41]/40 px-1.5">LV.{state.level}</span>
+                  {activeWaifu && (
+                    <span className="text-[10px] bg-[#00ff41] text-[#020802] font-bold px-1.5">
+                      ★ {activeWaifu.name}
+                    </span>
+                  )}
                 </div>
-                <div className="text-[11px] text-[#7dff9b] flex items-center gap-2 mt-0.5">
-                  <span className="flex items-center gap-1">
-                    <Flame className="w-3.5 h-3.5" /> COMBO x{combo}
-                  </span>
-                  {combo >= 4 && <span className="bg-[#00ff41] text-[#020802] px-1 font-bold">OVERCLOCK!</span>}
-                  {shieldActive && <span className="border border-[#00ff41] px-1">🛡 ESCUDO</span>}
-                  {doubleNextDmg && <span className="bg-[#00ff41] text-[#020802] px-1 font-bold">2x CRIT</span>}
+                <div className="text-[11px] text-[#7dff9b] flex items-center gap-2 flex-wrap mt-0.5">
+                  <span className="flex items-center gap-1"><Flame className="w-3.5 h-3.5" /> COMBO x{combo}</span>
+                  {shieldCharges > 0 && <span className="border border-[#00ff41] px-1">🛡 ESCUDO x{shieldCharges}</span>}
+                  {overdriveTurns > 0 && (
+                    <span className="bg-[#00ff41] text-[#020802] px-1 font-bold">
+                      OD {overdriveMult}x ({overdriveTurns}t)
+                    </span>
+                  )}
+                  {subWaifu && <span className="opacity-75">Sup: {subWaifu.name}</span>}
                 </div>
               </div>
             </div>
@@ -529,7 +732,7 @@ export const BattleArena: React.FC<Props> = ({ stage, endless = false, onExit })
             <div>
               <div className="flex justify-between mb-0.5">
                 <span className="flex items-center gap-1"><Heart className="w-3 h-3" /> HP</span>
-                <span>{playerHp} / {state.maxHp}</span>
+                <span>{playerHp} / {combatStats.maxHp}</span>
               </div>
               <div className="h-2.5 bg-[#010901] border border-[#00ff41]/50">
                 <div className="h-full bg-[#00ff41] transition-all duration-300" style={{ width: `${playerHpPct}%` }} />
@@ -537,8 +740,8 @@ export const BattleArena: React.FC<Props> = ({ stage, endless = false, onExit })
             </div>
             <div>
               <div className="flex justify-between mb-0.5">
-                <span className="flex items-center gap-1"><Zap className="w-3 h-3" /> SP (SKILLS)</span>
-                <span>{playerSp} / {state.maxSp}</span>
+                <span className="flex items-center gap-1"><Zap className="w-3 h-3" /> SP (SKILLS & WAIFU ULT)</span>
+                <span>{playerSp} / {combatStats.maxSp}</span>
               </div>
               <div className="h-2 bg-[#010901] border border-[#00ff41]/40">
                 <div className="h-full bg-[#7dff9b]/80 transition-all duration-300" style={{ width: `${playerSpPct}%` }} />
@@ -562,33 +765,43 @@ export const BattleArena: React.FC<Props> = ({ stage, endless = false, onExit })
             </div>
           )}
           <div className="flex items-center gap-3">
-            <CharacterPortrait
-              id={stage.enemySprite}
-              size={64}
-              glitch={stage.isBoss || enemyShake || bossMidShown}
-            />
+            <CharacterPortrait id={stage.enemySprite} size={64} glitch={stage.isBoss || enemyShake || bossMidShown} />
             <div className="flex-1 min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
                 <span className="font-bold text-sm sm:text-base">{stage.enemyName}</span>
                 {bossMidShown && (
-                  <span className="bg-[#00ff41] text-[#020802] text-[10px] font-bold px-1.5 py-0.5">
-                    PHASE II
-                  </span>
+                  <span className="bg-[#00ff41] text-[#020802] text-[10px] font-bold px-1.5 py-0.5">PHASE II</span>
                 )}
               </div>
-              <div className="font-jp text-xs text-[#7dff9b]">{stage.enemyJpName}</div>
-              <div className="mt-2 text-xs">
+              <div className="text-[11px] text-[#7dff9b] flex flex-wrap gap-2">
+                <span className="font-jp">{stage.enemyJpName}</span>
+                <span>• ATK:{effectiveEnemyAtk}</span>
+                <span>
+                  • DEF:{effectiveEnemyDef}
+                  {armorBreakTurns > 0 ? ` (QUEBRADA ${armorBreakTurns}t)` : ''}
+                </span>
+              </div>
+              <div className="mt-1.5 text-xs">
                 <div className="flex justify-between mb-0.5">
-                  <span>INTEGRIDADE DO VÍRUS (HP)</span>
+                  <span>HP INIMIGO</span>
                   <span>{enemyHp} / {enemyMaxHp}</span>
                 </div>
                 <div className="h-3 bg-[#010901] border border-[#00ff41]/60">
-                  <div
-                    className="h-full bg-[#00ff41] transition-all duration-300"
-                    style={{ width: `${enemyHpPct}%` }}
-                  />
+                  <div className="h-full bg-[#00ff41] transition-all duration-300" style={{ width: `${enemyHpPct}%` }} />
                 </div>
               </div>
+              {ultInterval > 0 && (
+                <div
+                  className={`mt-1.5 text-[11px] flex items-center gap-1 ${
+                    bossUltCountdown <= 1 ? 'text-[#7dff9b] font-extrabold animate-blink' : 'text-[#00ff41]/75'
+                  }`}
+                >
+                  <AlertTriangle className="w-3.5 h-3.5" />
+                  {bossUltCountdown <= 1
+                    ? '⚠ CHEFE VAI DISPARAR ULTIMATE NO FIM DESTE TURNO! USE ESCUDO!'
+                    : `Boss Ultimate em ${bossUltCountdown} turno(s)`}
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -599,11 +812,16 @@ export const BattleArena: React.FC<Props> = ({ stage, endless = false, onExit })
         <div className="matrix-panel-bright p-6 sm:p-8 text-center space-y-5">
           <div className="inline-flex items-center gap-2 px-3 py-1 bg-[#00ff41] text-[#020802] font-bold text-sm">
             {resultScreen.won ? <Trophy className="w-4 h-4" /> : <Skull className="w-4 h-4" />}
-            {resultScreen.won ? 'VITÓRIA — SETOR PURIFICADO!' : 'DERROTA — SINAL INTERROMPIDO'}
+            {resultScreen.won ? 'VITÓRIA — INIMIGO PURIFICADO!' : 'DERROTA — PRECISAMOS DE MAIS FARM!'}
           </div>
           <h2 className="text-2xl sm:text-3xl font-extrabold glow-text">
-            {resultScreen.won ? `${stage.enemyName} DERROTADO!` : 'TENTE NOVAMENTE, KOUHAI!'}
+            {resultScreen.won ? `${stage.enemyName} DERROTADO!` : 'PREPARE MELHOR SUA BUILD, KOUHAI!'}
           </h2>
+          {!resultScreen.won && (
+            <p className="text-xs sm:text-sm text-[#7dff9b] max-w-xl mx-auto border border-[#00ff41]/40 bg-[#031404] p-3">
+              Dica RPG: Estude e farme conhecimento sem risco na <strong>Academia de Módulos</strong>, equipe Armas/Armaduras melhores em <strong>Equipamentos & Skills</strong> (evolua <em>Firewall Aegis</em>, <em>Heal.exe</em> e <em>Quebra de Firewall</em>) e recrute <strong>Waifus</strong> para ativar passivos e Ultimates!
+            </p>
+          )}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 max-w-2xl mx-auto text-xs">
             <div className="border border-[#00ff41]/40 p-3 bg-[#020d02]">
               <div className="text-[#00ff41]/65">XP GANHO</div>
@@ -630,26 +848,24 @@ export const BattleArena: React.FC<Props> = ({ stage, endless = false, onExit })
             </div>
           )}
 
-          {resultScreen.leveledUp && (
-            <div className="text-sm font-bold text-[#7dff9b] glow-text">
-              ▲ LEVEL UP! AGORA VOCÊ É NÍVEL {resultScreen.newLevel}! ▲
-            </div>
-          )}
-
           <div className="flex justify-center gap-3 pt-2">
             <button
               type="button"
               onClick={() => {
                 setResultScreen(null);
                 setEnemyHp(stage.enemyHp);
-                setPlayerHp(state.maxHp);
-                setPlayerSp(state.maxSp);
+                setPlayerHp(combatStats.maxHp);
+                setPlayerSp(combatStats.maxSp);
                 setCombo(0);
                 setMaxCombo(0);
                 setCorrectCount(0);
                 setWrongCount(0);
                 setTookDamage(false);
                 setBossMidShown(false);
+                setShieldCharges(0);
+                setOverdriveTurns(0);
+                setArmorBreakTurns(0);
+                setBossUltCountdown(ultInterval);
                 setEndlessWave(1);
                 handleNextQuestion();
               }}
@@ -667,9 +883,8 @@ export const BattleArena: React.FC<Props> = ({ stage, endless = false, onExit })
           </div>
         </div>
       ) : q ? (
-        /* Active Question Arena */
         <div className="matrix-panel-bright p-5 sm:p-6 space-y-5">
-          {/* Exercise Prompt */}
+          {/* Prompt */}
           <div className="space-y-3 text-center border border-[#00ff41]/30 bg-[#020c02] p-5">
             <div className="flex items-center justify-between text-[11px] text-[#7dff9b] uppercase tracking-wider">
               <span>{q.promptLabel}</span>
@@ -700,7 +915,6 @@ export const BattleArena: React.FC<Props> = ({ stage, endless = false, onExit })
                     type="button"
                     onClick={() => setListeningRevealed(true)}
                     className="matrix-btn px-3 py-2.5 text-xs flex items-center gap-1"
-                    title="Sem áudio? Revelar texto"
                   >
                     <Eye className="w-4 h-4" /> VER TEXTO
                   </button>
@@ -715,9 +929,7 @@ export const BattleArena: React.FC<Props> = ({ stage, endless = false, onExit })
                     q.promptMain
                   )}
                 </div>
-                {q.promptSub && (
-                  <p className="text-xs sm:text-sm text-[#00ff41]/80">{q.promptSub}</p>
-                )}
+                {q.promptSub && <p className="text-xs sm:text-sm text-[#00ff41]/80">{q.promptSub}</p>}
                 {q.audioText && (
                   <div className="flex justify-center gap-2 pt-1">
                     <button
@@ -730,7 +942,7 @@ export const BattleArena: React.FC<Props> = ({ stage, endless = false, onExit })
                     <button
                       type="button"
                       onClick={() => audioEngine.speakJapanese(q.audioText!, true)}
-                      className="matrix-btn px-2.5 py-1 text-xs inline-flex items-center gap-1"
+                      className="matrix-btn px-2.5 py-1 text-xs"
                     >
                       0.7x
                     </button>
@@ -746,7 +958,7 @@ export const BattleArena: React.FC<Props> = ({ stage, endless = false, onExit })
             )}
           </div>
 
-          {/* INPUT AREA BY MODE */}
+          {/* Input by Mode */}
           {q.mode === 'typing' ? (
             <form onSubmit={handleSubmitTyping} className="space-y-3">
               <div className="flex flex-col sm:flex-row gap-2">
@@ -760,7 +972,7 @@ export const BattleArena: React.FC<Props> = ({ stage, endless = false, onExit })
                     setTypingInput(autoKanaTyping ? wanakana.toHiragana(val, { IMEMode: true }) : val);
                   }}
                   placeholder="Digite em romaji (ex: taberu) ou hiragana (たべる)..."
-                  className="flex-1 bg-[#010901] border border-[#00ff41] px-4 py-3 text-base font-jp text-[#00ff41] focus:outline-none focus:shadow-[0_0_14px_rgba(0,255,65,0.3)]"
+                  className="flex-1 bg-[#010901] border border-[#00ff41] px-4 py-3 text-base font-jp text-[#00ff41] focus:outline-none"
                 />
                 <button
                   type="submit"
@@ -780,36 +992,28 @@ export const BattleArena: React.FC<Props> = ({ stage, endless = false, onExit })
                   />
                   Converter Romaji → ひらがな em tempo real (IME)
                 </label>
-                <span>Dano bônus +30% por digitação!</span>
+                <span>Bônus +30% ATK por digitação!</span>
               </div>
             </form>
           ) : q.mode === 'sentence_order' && q.sentenceBlocks ? (
             <div className="space-y-4">
-              {/* Assembly zone */}
               <div className="min-h-[64px] border border-[#00ff41]/60 bg-[#010901] p-3 flex flex-wrap gap-2 items-center">
                 {builtBlocks.length === 0 ? (
-                  <span className="text-xs text-[#00ff41]/45">
-                    &gt; Clique nos blocos abaixo na ordem gramatical japonesa (SOV)...
-                  </span>
+                  <span className="text-xs text-[#00ff41]/45">&gt; Clique nos blocos abaixo na ordem japonesa (SOV)...</span>
                 ) : (
                   builtBlocks.map((bIdx, pos) => (
                     <button
                       key={`${bIdx}_${pos}`}
                       type="button"
                       disabled={answered !== null}
-                      onClick={() => {
-                        audioEngine.playClick();
-                        setBuiltBlocks((prev) => prev.filter((_, p) => p !== pos));
-                      }}
-                      className="bg-[#00ff41] text-[#020802] font-jp font-bold px-3 py-1.5 text-base cursor-pointer hover:bg-[#7dff9b]"
+                      onClick={() => setBuiltBlocks((prev) => prev.filter((_, p) => p !== pos))}
+                      className="bg-[#00ff41] text-[#020802] font-jp font-bold px-3 py-1.5 text-base cursor-pointer"
                     >
                       {q.sentenceBlocks![bIdx]}
                     </button>
                   ))
                 )}
               </div>
-
-              {/* Available blocks */}
               <div className="flex flex-wrap gap-2 justify-center">
                 {q.sentenceBlocks.map((blk, i) => {
                   const used = builtBlocks.includes(i);
@@ -822,10 +1026,8 @@ export const BattleArena: React.FC<Props> = ({ stage, endless = false, onExit })
                         audioEngine.playBlip(720);
                         setBuiltBlocks((prev) => [...prev, i]);
                       }}
-                      className={`px-4 py-2.5 font-jp text-base border transition-all ${
-                        used
-                          ? 'border-[#00ff41]/15 text-[#00ff41]/25 cursor-not-allowed'
-                          : 'matrix-btn font-bold'
+                      className={`px-4 py-2.5 font-jp text-base border ${
+                        used ? 'border-[#00ff41]/15 text-[#00ff41]/25' : 'matrix-btn font-bold'
                       }`}
                     >
                       {blk}
@@ -833,7 +1035,6 @@ export const BattleArena: React.FC<Props> = ({ stage, endless = false, onExit })
                   );
                 })}
               </div>
-
               <div className="flex justify-center gap-3">
                 <button
                   type="button"
@@ -841,7 +1042,7 @@ export const BattleArena: React.FC<Props> = ({ stage, endless = false, onExit })
                   onClick={() => setBuiltBlocks([])}
                   className="matrix-btn px-4 py-2 text-xs"
                 >
-                  LIMPAR BLOCOS
+                  LIMPAR
                 </button>
                 <button
                   type="button"
@@ -849,12 +1050,11 @@ export const BattleArena: React.FC<Props> = ({ stage, endless = false, onExit })
                   onClick={handleSubmitSentence}
                   className="matrix-btn-solid px-6 py-2 text-xs uppercase font-bold"
                 >
-                  CONFIRMAR FRASE (+30% DANO)
+                  CONFIRMAR FRASE (+30% ATK)
                 </button>
               </div>
             </div>
           ) : (
-            /* Multiple Choice (4 options) */
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {(q.options || []).map((opt, idx) => {
                 const isEliminated = eliminatedOpts.includes(opt);
@@ -862,24 +1062,19 @@ export const BattleArena: React.FC<Props> = ({ stage, endless = false, onExit })
                 const isChosen = selectedChoice === opt;
                 let cls = 'matrix-btn';
                 if (answered !== null) {
-                  if (isCorrect) {
-                    cls = 'bg-[#00ff41] text-[#020802] border border-[#00ff41] font-bold';
-                  } else if (isChosen) {
-                    cls = 'bg-[#020902] text-[#00ff41]/45 border border-dashed border-[#00ff41]/60 line-through';
-                  } else {
-                    cls = 'bg-[#020802] text-[#00ff41]/30 border border-[#00ff41]/15';
-                  }
+                  if (isCorrect) cls = 'bg-[#00ff41] text-[#020802] border border-[#00ff41] font-bold';
+                  else if (isChosen) cls = 'bg-[#020902] text-[#00ff41]/45 border border-dashed border-[#00ff41]/60 line-through';
+                  else cls = 'bg-[#020802] text-[#00ff41]/30 border border-[#00ff41]/15';
                 } else if (isEliminated) {
                   cls = 'bg-[#010701] text-[#00ff41]/20 border border-[#00ff41]/10 line-through cursor-not-allowed';
                 }
-
                 return (
                   <button
                     key={idx}
                     type="button"
                     disabled={answered !== null || isEliminated}
                     onClick={() => resolveAnswer(opt === q.correctAnswer, opt)}
-                    className={`p-3.5 sm:p-4 text-left font-jp text-sm sm:text-base flex items-center justify-between gap-2 transition-all ${cls}`}
+                    className={`p-3.5 sm:p-4 text-left font-jp text-sm sm:text-base flex items-center justify-between gap-2 ${cls}`}
                   >
                     <span>
                       <span className="font-mono text-xs opacity-65 mr-2">[{idx + 1}]</span>
@@ -893,116 +1088,167 @@ export const BattleArena: React.FC<Props> = ({ stage, endless = false, onExit })
             </div>
           )}
 
-          {/* Post-Answer Feedback Box */}
+          {/* Post-Answer Feedback */}
           {answered !== null && (
-            <div className="border border-[#00ff41] bg-[#051d06] p-4 space-y-3">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="space-y-1">
-                  <div className="text-xs font-extrabold uppercase tracking-wider text-[#7dff9b]">
-                    {answered === 'correct'
-                      ? '✓ GOLPE PERFEITO — CÓDIGO DECODIFICADO!'
-                      : `✕ RESPOSTA CORRETA: ${q.correctAnswer}`}
-                  </div>
-                  <p className="text-xs sm:text-sm text-[#00ff41]/90">{q.explanation}</p>
+            <div className="border border-[#00ff41] bg-[#051d06] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="space-y-1">
+                <div className="text-xs font-extrabold uppercase tracking-wider text-[#7dff9b]">
+                  {answered === 'correct'
+                    ? '✓ GOLPE CONFIRMADO!'
+                    : `✕ RESPOSTA CORRETA: ${q.correctAnswer}`}
                 </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  {q.ankiPayload && (
-                    <button
-                      type="button"
-                      onClick={() => addAnkiCard(q.ankiPayload!)}
-                      className="matrix-btn px-3 py-2 text-xs flex items-center gap-1"
-                    >
-                      <BookPlus className="w-4 h-4" /> + ANKI
-                    </button>
-                  )}
+                <p className="text-xs sm:text-sm text-[#00ff41]/90">{q.explanation}</p>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                {q.ankiPayload && (
                   <button
                     type="button"
-                    disabled={!endless && (enemyHp <= 0 || playerHp <= 0)}
-                    onClick={handleNextQuestion}
-                    className="matrix-btn-solid px-5 py-2 text-xs uppercase font-bold flex items-center gap-1.5"
+                    onClick={() => addAnkiCard(q.ankiPayload!)}
+                    className="matrix-btn px-3 py-2 text-xs flex items-center gap-1"
                   >
-                    {!endless && enemyHp <= 0
-                      ? 'VITÓRIA! PROCESSANDO...'
-                      : !endless && playerHp <= 0
-                      ? 'ENCERRANDO...'
-                      : 'PRÓXIMO TURNO [ENTER]'}
-                    <ArrowRight className="w-4 h-4" />
+                    <BookPlus className="w-4 h-4" /> + ANKI
                   </button>
-                </div>
+                )}
+                <button
+                  type="button"
+                  disabled={!endless && (enemyHp <= 0 || playerHp <= 0)}
+                  onClick={handleNextQuestion}
+                  className="matrix-btn-solid px-5 py-2 text-xs uppercase font-bold flex items-center gap-1.5"
+                >
+                  {!endless && enemyHp <= 0
+                    ? 'VITÓRIA! PROCESSANDO...'
+                    : !endless && playerHp <= 0
+                    ? 'ENCERRANDO...'
+                    : 'PRÓXIMO TURNO [ENTER]'}
+                  <ArrowRight className="w-4 h-4" />
+                </button>
               </div>
             </div>
           )}
 
-          {/* Skills & Inventory Action Bar */}
-          <div className="border-t border-[#00ff41]/25 pt-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3 text-xs">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-[11px] text-[#00ff41]/60 uppercase">SKILLS:</span>
+          {/* WAIFU ULTIMATE + SKILLS + ITEMS BAR */}
+          <div className="border-t border-[#00ff41]/25 pt-3 space-y-2.5 text-xs">
+            {/* Waifu Ultimate Row */}
+            {activeWaifu && (
+              <div className="flex flex-wrap items-center justify-between gap-2 border border-[#00ff41]/50 bg-[#041d06] px-3 py-2">
+                <div className="text-xs">
+                  <span className="font-bold text-[#7dff9b]">★ ULTIMATE [{activeWaifu.name}]: </span>
+                  <span className="font-bold">{activeWaifu.ultimateName}</span>
+                  <span className="text-[11px] text-[#00ff41]/75 ml-2 hidden sm:inline">
+                    — {activeWaifu.ultimateDesc}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  disabled={playerSp < activeWaifu.ultimateSpCost || Boolean(resultScreen)}
+                  onClick={useWaifuUltimate}
+                  className="matrix-btn-solid px-3.5 py-1.5 text-[11px] uppercase font-bold flex items-center gap-1 shrink-0"
+                >
+                  <Swords className="w-3.5 h-3.5" /> ATIVAR ({activeWaifu.ultimateSpCost} SP)
+                </button>
+              </div>
+            )}
+
+            {/* Skills Row */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] text-[#00ff41]/60 uppercase mr-1">SKILLS:</span>
               <button
                 type="button"
-                disabled={answered !== null || playerSp < 15 || !q.options || eliminatedOpts.length > 0}
+                disabled={answered !== null || playerSp < costFilter || !q.options || eliminatedOpts.length > 0}
                 onClick={useSkill5050}
                 className="matrix-btn px-2.5 py-1.5 text-[11px]"
               >
-                [50/50 FILTER] 15SP
+                50/50 Lv.{lvFilter} ({costFilter}SP)
               </button>
               <button
                 type="button"
-                disabled={answered !== null || playerSp < 10 || hintRevealed}
-                onClick={useSkillHint}
+                disabled={answered !== null || playerSp < costScan || hintRevealed}
+                onClick={useSkillScan}
                 className="matrix-btn px-2.5 py-1.5 text-[11px]"
               >
-                [SCAN DICA] 10SP
+                Scan Lv.{lvScan} ({costScan}SP)
               </button>
               <button
                 type="button"
-                disabled={answered !== null || playerSp < 25 || doubleNextDmg}
-                onClick={useSkillBankai}
+                disabled={answered !== null || playerSp < 26 || overdriveTurns > 0}
+                onClick={useSkillOverdrive}
                 className="matrix-btn px-2.5 py-1.5 text-[11px]"
               >
-                [OVERDRIVE 2x] 25SP
+                Overdrive Lv.{lvOverdrive} (26SP)
               </button>
+              {lvAegis > 0 && (
+                <button
+                  type="button"
+                  disabled={playerSp < 22}
+                  onClick={useSkillAegis}
+                  className="matrix-btn px-2.5 py-1.5 text-[11px] flex items-center gap-1"
+                >
+                  <Shield className="w-3 h-3" /> Aegis Lv.{lvAegis} (22SP)
+                </button>
+              )}
+              {lvHeal > 0 && (
+                <button
+                  type="button"
+                  disabled={playerSp < 24 || playerHp >= combatStats.maxHp}
+                  onClick={useSkillHeal}
+                  className="matrix-btn px-2.5 py-1.5 text-[11px] flex items-center gap-1"
+                >
+                  <Heart className="w-3 h-3" /> Heal Lv.{lvHeal} (24SP)
+                </button>
+              )}
+              {lvBreak > 0 && (
+                <button
+                  type="button"
+                  disabled={playerSp < 20}
+                  onClick={useSkillBreak}
+                  className="matrix-btn px-2.5 py-1.5 text-[11px]"
+                >
+                  Armor Break Lv.{lvBreak} (20SP)
+                </button>
+              )}
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-[11px] text-[#00ff41]/60 uppercase">ITENS:</span>
+            {/* Items Row */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] text-[#00ff41]/60 uppercase mr-1">ITENS:</span>
               <button
                 type="button"
-                disabled={(state.inventory.ramune || 0) <= 0 || playerHp >= state.maxHp}
+                disabled={(state.inventory.ramune || 0) <= 0 || playerHp >= combatStats.maxHp}
                 onClick={() => useInventoryItem('ramune')}
-                className="matrix-btn px-2 py-1.5 text-[11px]"
+                className="matrix-btn px-2 py-1 text-[11px]"
               >
                 Ramune ({state.inventory.ramune || 0})
               </button>
               <button
                 type="button"
-                disabled={(state.inventory.boss_coffee || 0) <= 0 || playerSp >= state.maxSp}
+                disabled={(state.inventory.boss_coffee || 0) <= 0 || playerSp >= combatStats.maxSp}
                 onClick={() => useInventoryItem('boss_coffee')}
-                className="matrix-btn px-2 py-1.5 text-[11px]"
+                className="matrix-btn px-2 py-1 text-[11px]"
               >
                 Coffee ({state.inventory.boss_coffee || 0})
               </button>
               <button
                 type="button"
-                disabled={(state.inventory.kanda_omamori || 0) <= 0 || shieldActive}
+                disabled={(state.inventory.kanda_omamori || 0) <= 0}
                 onClick={() => useInventoryItem('kanda_omamori')}
-                className="matrix-btn px-2 py-1.5 text-[11px] flex items-center gap-1"
+                className="matrix-btn px-2 py-1 text-[11px]"
               >
-                <Shield className="w-3 h-3" /> Amuleto ({state.inventory.kanda_omamori || 0})
+                Amuleto +2🛡 ({state.inventory.kanda_omamori || 0})
               </button>
               <button
                 type="button"
                 disabled={(state.inventory.matcha_pocky || 0) <= 0 || xpBuffActive}
                 onClick={() => useInventoryItem('matcha_pocky')}
-                className="matrix-btn px-2 py-1.5 text-[11px]"
+                className="matrix-btn px-2 py-1 text-[11px]"
               >
-                Pocky XP ({state.inventory.matcha_pocky || 0})
+                Pocky +60%XP ({state.inventory.matcha_pocky || 0})
               </button>
             </div>
           </div>
         </div>
       ) : null}
 
-      {/* Terminal Combat Log */}
+      {/* Combat Log */}
       <div className="matrix-panel p-3 text-[11px] font-mono space-y-1 text-[#00ff41]/75">
         <div className="text-[#7dff9b] font-bold uppercase tracking-widest">BATTLE_LOG // STDOUT</div>
         {battleLog.map((line, i) => (
