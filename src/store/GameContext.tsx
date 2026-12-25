@@ -13,6 +13,7 @@ import {
 import { ACHIEVEMENTS, getTitleForLevel, SECTORS, SHOP_ITEMS } from '../data/campaign';
 import { STUDY_MODULES } from '../data/modules';
 import { EQUIPMENT_CATALOG, getSkillUpgradePrice, SKILL_TREE } from '../data/rpgGearAndSkills';
+import { SHOP_CARDS } from '../data/cards';
 import { getWaifuBondLevel, WAIFU_CATALOG } from '../data/waifus';
 import {
   buildStarterAnkiDeck,
@@ -145,6 +146,7 @@ export function createInitialState(): PlayerState {
       goalClaimed: false,
     },
     ownedEquipment: [],
+    ownedCards: [],
     equipped: {
       weapon: null,
       armor: null,
@@ -254,8 +256,9 @@ interface GameContextValue {
   }) => void;
   updateDailyGoals: (patch: Partial<DailyStudyGoals>) => void;
   claimDailyGoalBonus: () => void;
-  // Equipment, Skills & Waifus
+  // Equipment, Skills, Cards & Waifus
   buyEquipment: (equipId: string) => { ok: boolean; reason?: string };
+  buyCard: (cardId: string) => { ok: boolean; reason?: string };
   equipItem: (equipId: string) => void;
   unequipSlot: (slot: 'weapon' | 'armor' | 'accessory' | 'waifuMain' | 'waifuSub') => void;
   upgradeSkill: (skillId: string) => { ok: boolean; reason?: string };
@@ -339,6 +342,7 @@ function loadSavedState(): PlayerState {
       completedModules: parsed.completedModules || [],
       studiedLessons: parsed.studiedLessons || [],
       ownedEquipment: parsed.ownedEquipment || [],
+      ownedCards: parsed.ownedCards || [],
       ownedWaifus: parsed.ownedWaifus || [],
       waifuBonds: parsed.waifuBonds || {},
       ankiDecks: parsed.ankiDecks?.length ? parsed.ankiDecks : base.ankiDecks,
@@ -739,6 +743,31 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return { ok: true };
     },
     [applyXpAndAchievements, pushToast, state.level, state.ownedEquipment, state.yen]
+  );
+
+  const buyCard = useCallback(
+    (cardId: string): { ok: boolean; reason?: string } => {
+      const card = SHOP_CARDS.find((c) => c.id === cardId);
+      if (!card || !card.price) return { ok: false, reason: 'Carta não encontrada.' };
+      const ownedCount = (state.ownedCards || []).filter((id) => id === cardId).length;
+      if (ownedCount >= 2) return { ok: false, reason: 'Máximo de 2 cópias desta carta no Deck!' };
+      if (state.yen < card.price) return { ok: false, reason: `Yen insuficiente (precisa ¥${card.price}).` };
+
+      setState((prev) => {
+        if (prev.yen < card.price!) return prev;
+        const draft: PlayerState = {
+          ...prev,
+          yen: prev.yen - card.price!,
+          ownedCards: [...(prev.ownedCards || []), cardId],
+        };
+        const { next } = applyXpAndAchievements(draft, 20, 0, false);
+        return next;
+      });
+      audioEngine.playSkill();
+      pushToast('DECK BUILDER', `Carta adicionada: ${card.name}`, 'Já disponível no seu Baralho de Combate!');
+      return { ok: true };
+    },
+    [applyXpAndAchievements, pushToast, state.ownedCards, state.yen]
   );
 
   const equipItem = useCallback(
@@ -1167,6 +1196,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
         updateDailyGoals,
         claimDailyGoalBonus,
         buyEquipment,
+        buyCard,
         equipItem,
         unequipSlot,
         upgradeSkill,

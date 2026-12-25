@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
-import { Shield, Swords, Sparkles, Zap, Heart, ArrowUpCircle, CheckCircle2, Lock } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { Shield, Swords, Sparkles, Zap, Heart, ArrowUpCircle, CheckCircle2, Lock, Layers } from 'lucide-react';
 import { EquipSlot } from '../types';
 import { EQUIPMENT_CATALOG, getSkillUpgradePrice, SKILL_TREE } from '../data/rpgGearAndSkills';
+import { buildPlayerCombatDeck, SHOP_CARDS } from '../data/cards';
 import { WAIFU_CATALOG } from '../data/waifus';
 import { useGame } from '../store/GameContext';
 import { audioEngine } from '../services/audioEngine';
@@ -17,14 +18,25 @@ export const LoadoutPage: React.FC = () => {
     state,
     combatStats,
     buyEquipment,
+    buyCard,
     equipItem,
     unequipSlot,
     upgradeSkill,
     pushToast,
   } = useGame();
 
-  const [tab, setTab] = useState<'gear' | 'skills'>('gear');
+  const [tab, setTab] = useState<'deck' | 'gear' | 'skills'>('deck');
   const [slotFilter, setSlotFilter] = useState<EquipSlot | 'all'>('all');
+
+  const currentDeck = useMemo(() => buildPlayerCombatDeck(state, combatStats), [state, combatStats]);
+
+  const handleBuyCard = (id: string) => {
+    const res = buyCard(id);
+    if (!res.ok && res.reason) {
+      audioEngine.playDamage();
+      pushToast('DECK BUILDER', res.reason);
+    }
+  };
 
   const equippedWeapon = EQUIPMENT_CATALOG.find((x) => x.id === state.equipped.weapon);
   const equippedArmor = EQUIPMENT_CATALOG.find((x) => x.id === state.equipped.armor);
@@ -118,7 +130,19 @@ export const LoadoutPage: React.FC = () => {
         </div>
 
         {/* Main Sub-Tabs */}
-        <div className="flex gap-2 pt-1">
+        <div className="flex flex-wrap gap-2 pt-1">
+          <button
+            type="button"
+            onClick={() => {
+              audioEngine.playClick();
+              setTab('deck');
+            }}
+            className={`px-4 py-2 text-xs font-bold uppercase flex items-center gap-1.5 ${
+              tab === 'deck' ? 'matrix-btn-solid' : 'matrix-btn'
+            }`}
+          >
+            <Layers className="w-4 h-4" /> MEU DECK ({currentDeck.length}) & LOJA DE CARTAS
+          </button>
           <button
             type="button"
             onClick={() => {
@@ -141,6 +165,84 @@ export const LoadoutPage: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {/* ======================== DECK BUILDER & CARD SHOP ======================== */}
+      {tab === 'deck' && (
+        <div className="space-y-6">
+          {/* Card Shop */}
+          <div className="space-y-3">
+            <div className="text-xs font-bold uppercase tracking-widest text-[#7dff9b]">
+              &gt; LOJA DE CARTAS TÁTICAS (COMPRE ATÉ 2 CÓPIAS DE CADA PARA PERSONALIZAR SEU DECK!)
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              {SHOP_CARDS.map((card) => {
+                const count = (state.ownedCards || []).filter((id) => id === card.id).length;
+                const maxed = count >= 2;
+                return (
+                  <div key={card.id} className="matrix-panel p-4 flex flex-col justify-between gap-3">
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between text-[10px]">
+                        <span className="bg-[#00ff41] text-[#020802] font-black px-2 py-0.5 flex items-center gap-0.5">
+                          <Zap className="w-3 h-3" /> {card.cost}
+                        </span>
+                        <span className="border border-[#00ff41]/50 px-1.5 py-0.5 text-[#7dff9b] font-bold">
+                          {card.rarity} • {card.type.toUpperCase()}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-3 py-1">
+                        <div className="font-jp text-3xl font-black glow-text border border-[#00ff41]/40 bg-[#020c02] w-12 h-12 flex items-center justify-center shrink-0">
+                          {card.symbol}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="font-bold text-sm text-[#7dff9b] leading-snug">{card.name}</div>
+                          <div className="font-jp text-[11px] text-[#00ff41]/60">{card.jpName}</div>
+                        </div>
+                      </div>
+                      <p className="text-xs text-[#00ff41]/85 leading-relaxed">{card.description}</p>
+                    </div>
+                    <div className="space-y-1.5 pt-2 border-t border-[#00ff41]/20">
+                      <div className="text-[10px] text-[#00ff41]/70 flex justify-between">
+                        <span>No seu Deck:</span>
+                        <strong className="text-[#7dff9b]">{count} / 2</strong>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={maxed || state.yen < (card.price || 0)}
+                        onClick={() => handleBuyCard(card.id)}
+                        className="matrix-btn-solid w-full py-2 text-xs uppercase font-bold"
+                      >
+                        {maxed ? '✓ MÁXIMO (2/2)' : `ADICIONAR AO DECK — ¥${card.price?.toLocaleString()}`}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Current Combat Deck Preview */}
+          <div className="matrix-panel p-5 space-y-3">
+            <div className="text-xs font-bold uppercase tracking-widest text-[#7dff9b]">
+              &gt; SEU BARALHO DE COMBATE ATUAL ({currentDeck.length} CARTAS ATIVAS — INCLUI EQUIPAMENTOS, SKILLS & WAIFUS)
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2.5 text-xs">
+              {currentDeck.map((c) => (
+                <div key={c.uid} className="border border-[#00ff41]/35 bg-[#020c02] p-2.5 space-y-1">
+                  <div className="flex items-center justify-between text-[10px]">
+                    <span className="bg-[#00ff41] text-[#020802] font-bold px-1.5">{c.cost}⚡</span>
+                    <span className="text-[#7dff9b] uppercase">{c.sourceLabel || c.type}</span>
+                  </div>
+                  <div className="font-bold text-xs flex items-center gap-1.5">
+                    <span className="font-jp text-lg text-[#7dff9b]">{c.symbol}</span>
+                    <span className="truncate">{c.name}</span>
+                  </div>
+                  <div className="text-[10px] text-[#00ff41]/75 line-clamp-2">{c.description}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* ======================== GEAR CATALOG ======================== */}
       {tab === 'gear' && (

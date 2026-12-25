@@ -1,9 +1,19 @@
 import * as wanakana from 'wanakana';
-import { BattleQuestion, ExerciseMode, JlptLevel, KanjiItem, VocabItem } from '../types';
-import { ALL_KANA, HIRAGANA_BASIC, HIRAGANA_DAKUTEN, KATAKANA_BASIC } from '../data/kana';
+import { BattleQuestion, ExerciseMode, JlptLevel, KanaItem, KanjiItem, StudyModule, VocabItem } from '../types';
+import {
+  ALL_KANA,
+  HIRAGANA_BASIC,
+  HIRAGANA_DAKUTEN,
+  HIRAGANA_YOON,
+  KATAKANA_BASIC,
+  KATAKANA_DAKUTEN,
+  KATAKANA_EXTENDED,
+  KATAKANA_YOON,
+} from '../data/kana';
 import { ALL_PARTICLES } from '../data/particles';
+import { STUDY_MODULES } from '../data/modules';
 import { OTAKU_PHRASES } from '../data/otakuPhrases';
-import { formatMeanings, loadGrammar, loadKanjiJlpt, loadVocabLevels } from './dataLoader';
+import { formatMeanings, loadGrammar, loadKanjiJlpt, loadVocabLevel, loadVocabLevels } from './dataLoader';
 
 function shuffle<T>(arr: T[]): T[] {
   const copy = [...arr];
@@ -19,17 +29,19 @@ function pickRandom<T>(arr: T[]): T {
 }
 
 function uniqueOptions(correct: string, pool: string[], count = 4): string[] {
-  const set = new Set<string>([correct]);
+  const cleanCorrect = correct.trim();
+  const set = new Set<string>([cleanCorrect]);
   const shuffled = shuffle(pool);
   for (const item of shuffled) {
-    if (!item || item === correct) continue;
-    set.add(item);
+    const clean = (item || '').trim();
+    if (!clean || clean === cleanCorrect || clean === '—') continue;
+    if (clean.toLowerCase() === cleanCorrect.toLowerCase()) continue;
+    set.add(clean);
     if (set.size >= count) break;
   }
   return shuffle(Array.from(set));
 }
 
-// Curated sentence blocks for clean, satisfying sentence-building exercises
 const SENTENCE_BUILDER_BANK: {
   lv: JlptLevel;
   pt: string;
@@ -38,6 +50,7 @@ const SENTENCE_BUILDER_BANK: {
   explanation: string;
 }[] = [
   { lv: 'N5', pt: 'Eu sou estudante.', blocks: ['私は', '学生', 'です'], ja: '私は学生です', explanation: 'Ordem SOV: Tópico (私は) + Predicado (学生です).' },
+  { lv: 'N5', pt: 'Este é um livro de japonês.', blocks: ['これは', '日本語の', '本', 'です'], ja: 'これは日本語の本です', explanation: 'Demonstrativo これ + posse の + 本です.' },
   { lv: 'N5', pt: 'Eu como ramen em Akihabara.', blocks: ['私は', '秋葉原で', 'ラーメンを', '食べます'], ja: '私は秋葉原でラーメンを食べます', explanation: 'Local da ação (で) + Objeto (を) + Verbo no final (食べます).' },
   { lv: 'N5', pt: 'Vou ao Japão de avião.', blocks: ['飛行機で', '日本へ', '行きます'], ja: '飛行機で日本へ行きます', explanation: 'Meio de transporte (で) + Destino (へ) + Verbo (行きます).' },
   { lv: 'N5', pt: 'Gosto muito de anime japonês.', blocks: ['日本の', 'アニメが', '大好き', 'です'], ja: '日本のアニメが大好きです', explanation: 'Posse (の) + Objeto de 好き leva が + 大好きです.' },
@@ -57,23 +70,100 @@ const SENTENCE_BUILDER_BANK: {
   { lv: 'N2', pt: 'Qualquer pessoa pode jogar, independente da idade.', blocks: ['年齢に', 'かかわらず', '誰でも', '遊べます'], ja: '年齢にかかわらず誰でも遊べます', explanation: 'にかかわらず = independentemente de.' },
 ];
 
+/**
+ * Strict Anti-Spoiler & Quality Validator:
+ * Guarantees NO question ever leaks the answer in the prompt, shows kanji in Listening,
+ * or produces broken/duplicate options!
+ */
+function validateQuestion(q: BattleQuestion | null): BattleQuestion | null {
+  if (!q) return null;
+  if (!q.correctAnswer || q.correctAnswer === '—') return null;
+
+  // 1. In multiple choice modes, require 4 unique non-empty options including the exact answer
+  if (q.mode !== 'typing' && q.mode !== 'sentence_order') {
+    if (!q.options || q.options.length < 4) return null;
+    if (!q.options.includes(q.correctAnswer)) return null;
+    const uniqueSet = new Set(q.options.map((o) => o.trim().toLowerCase()));
+    if (uniqueSet.size < 4) return null;
+  }
+
+  // 2. Listening MUST NEVER expose the Japanese word/kana/kanji in promptMain!
+  if (q.mode === 'listening') {
+    q.promptMain = '🔊 [ SINAL DE ÁUDIO EM JAPONÊS ]';
+    q.promptFurigana = undefined;
+    if (!q.audioText) return null;
+  }
+
+  // 3. Reading / Typing MUST NEVER expose furigana over the kanji being tested!
+  if (q.mode === 'choice_reading' || q.mode === 'typing') {
+    q.promptFurigana = undefined;
+  }
+
+  // 4. Anti-leak: promptMain must NEVER literally equal or contain the correctAnswer
+  //    (except particle_cloze where promptMain has [ ＿ ] instead of the answer)
+  if (q.mode === 'choice_meaning' || q.mode === 'choice_reading' || q.mode === 'kanji_decode') {
+    const pMain = q.promptMain.trim();
+    const ans = q.correctAnswer.trim();
+    if (pMain === ans) return null;
+    // Also make sure options don't duplicate the promptMain kanji verbatim!
+    if (q.options && pMain.length >= 1 && q.mode === 'choice_meaning') {
+      if (q.options.some((o) => o.trim() === pMain)) return null;
+    }
+    // Strip promptSub if it accidentally leaks the answer
+    if (q.promptSub && ans.length >= 2 && q.promptSub.toLowerCase().includes(ans.toLowerCase())) {
+      q.promptSub = undefined;
+    }
+  }
+
+  // 5. Particle cloze MUST contain the blank marker
+  if (q.mode === 'particle_cloze' && !q.promptMain.includes('＿')) {
+    return null;
+  }
+
+  return q;
+}
+
 export interface BattleGeneratorConfig {
   contentFocus: ('kana' | 'particle' | 'vocab' | 'kanji' | 'grammar' | 'sentence' | 'listening')[];
   jlptPool: JlptLevel[];
   modes: ExerciseMode[];
   meaningLang?: 'pt_first' | 'en_first' | 'both';
   count?: number;
+  kanaFilter?: 'hiragana' | 'katakana' | 'all';
+  preferredMode?: ExerciseMode;
+  // Optional strict module scoping for Academy Practice & Module Certification Exams!
+  moduleId?: string;
+  includePriorModules?: boolean;
+}
+
+function getKanaPool(filter: 'hiragana' | 'katakana' | 'all' = 'all'): KanaItem[] {
+  if (filter === 'hiragana') return [...HIRAGANA_BASIC, ...HIRAGANA_DAKUTEN, ...HIRAGANA_YOON];
+  if (filter === 'katakana') return [...KATAKANA_BASIC, ...KATAKANA_DAKUTEN, ...KATAKANA_YOON, ...KATAKANA_EXTENDED];
+  return ALL_KANA;
 }
 
 export async function generateBattleQuestions(config: BattleGeneratorConfig): Promise<BattleQuestion[]> {
   const count = config.count ?? 14;
   const lang = config.meaningLang ?? 'pt_first';
+
+  // If scoped to an Academy Module, build an exact pedagogically accurate pool!
+  if (config.moduleId) {
+    const targetMod = STUDY_MODULES.find((m) => m.id === config.moduleId);
+    if (targetMod) {
+      return generateModuleQuestions(targetMod, Boolean(config.includePriorModules), count, lang);
+    }
+  }
+
   const levels = config.jlptPool.length ? config.jlptPool : (['N5'] as JlptLevel[]);
+  const kanaOnly =
+    config.contentFocus.every((f) => f === 'kana' || f === 'listening') &&
+    config.contentFocus.includes('kana');
 
   const needsVocab =
-    config.contentFocus.includes('vocab') ||
-    config.contentFocus.includes('listening') ||
-    config.contentFocus.includes('sentence');
+    !kanaOnly &&
+    (config.contentFocus.includes('vocab') ||
+      config.contentFocus.includes('listening') ||
+      config.contentFocus.includes('sentence'));
   const needsKanji = config.contentFocus.includes('kanji');
   const needsGrammar = config.contentFocus.includes('grammar');
 
@@ -87,16 +177,23 @@ export async function generateBattleQuestions(config: BattleGeneratorConfig): Pr
   const grammarPool = grammarAll.filter((g) => levels.includes(g.lv));
   const particlePool = ALL_PARTICLES.filter((p) => levels.includes(p.level));
   const effectiveParticles = particlePool.length >= 4 ? particlePool : ALL_PARTICLES;
+  const kanaPool = getKanaPool(config.kanaFilter || 'all');
 
   const questions: BattleQuestion[] = [];
   const usedKeys = new Set<string>();
 
-  for (let i = 0; i < count * 3 && questions.length < count; i++) {
-    const focus = pickRandom(config.contentFocus);
-    const q = buildSingleQuestion({
+  for (let i = 0; i < count * 5 && questions.length < count; i++) {
+    let focus = pickRandom(config.contentFocus);
+    // If Kana-only stage, keep listening inside Kana!
+    if (kanaOnly && focus === 'listening') focus = 'kana';
+
+    const raw = buildSingleQuestion({
       focus,
-      modes: config.modes,
+      modes: config.preferredMode ? [config.preferredMode, ...config.modes] : config.modes,
+      forceMode: config.preferredMode,
       levels,
+      kanaPool,
+      kanaOnlyListening: kanaOnly,
       vocabPool,
       kanjiPool,
       grammarPool,
@@ -104,8 +201,9 @@ export async function generateBattleQuestions(config: BattleGeneratorConfig): Pr
       lang,
       index: i,
     });
+    const q = validateQuestion(raw);
     if (!q) continue;
-    const dedup = `${q.mode}_${q.promptMain}_${q.correctAnswer}`;
+    const dedup = `${q.mode}_${q.audioText || q.promptMain}_${q.correctAnswer}`;
     if (usedKeys.has(dedup)) continue;
     usedKeys.add(dedup);
     questions.push(q);
@@ -114,10 +212,190 @@ export async function generateBattleQuestions(config: BattleGeneratorConfig): Pr
   return questions;
 }
 
+async function generateModuleQuestions(
+  mod: StudyModule,
+  includePrior: boolean,
+  count: number,
+  lang: 'pt_first' | 'en_first' | 'both'
+): Promise<BattleQuestion[]> {
+  // MOD_01 (Hiragana) & MOD_02 (Katakana): STRICTLY KANA — NEVER KANJI!
+  if (mod.targetJlpt === 'KANA') {
+    const primaryPool = getKanaPool(mod.kanaFilter || 'hiragana');
+    const priorPool = mod.order === 2 && includePrior ? getKanaPool('hiragana') : [];
+    const questions: BattleQuestion[] = [];
+    const used = new Set<string>();
+
+    for (let i = 0; i < count * 5 && questions.length < count; i++) {
+      const usePrior = priorPool.length > 0 && Math.random() < 0.25;
+      const pool = usePrior ? priorPool : primaryPool;
+      const raw = buildKanaQuestion(pool, mod.practiceModes, i);
+      const q = validateQuestion(raw);
+      if (!q) continue;
+      const key = `${q.mode}_${q.audioText}_${q.correctAnswer}`;
+      if (used.has(key)) continue;
+      used.add(key);
+      questions.push(q);
+    }
+    return questions;
+  }
+
+  // Gather exact slices for this module (+ prior modules if Certification Exam)
+  const modsIncluded = includePrior
+    ? STUDY_MODULES.filter((m) => m.order <= mod.order && m.targetJlpt !== 'KANA')
+    : [mod];
+
+  const neededVocabLevels = Array.from(new Set(modsIncluded.map((m) => m.vocabLevel).filter(Boolean))) as JlptLevel[];
+  const vocabMap = new Map<JlptLevel, VocabItem[]>();
+  await Promise.all(
+    neededVocabLevels.map(async (lv) => {
+      vocabMap.set(lv, await loadVocabLevel(lv));
+    })
+  );
+
+  const [allKanjiJlpt, allGrammar] = await Promise.all([loadKanjiJlpt(), loadGrammar()]);
+
+  const extractModPools = (m: StudyModule) => {
+    const vList = m.vocabLevel && m.vocabSlice ? (vocabMap.get(m.vocabLevel) || []).slice(m.vocabSlice[0], m.vocabSlice[1]) : [];
+    const kList = m.kanjiLevel && m.kanjiSlice ? allKanjiJlpt.filter((k) => k.lv === m.kanjiLevel).slice(m.kanjiSlice[0], m.kanjiSlice[1]) : [];
+    const pList = m.particleIds?.length ? ALL_PARTICLES.filter((p) => m.particleIds!.includes(p.id)) : [];
+    const gList = m.targetJlpt !== 'KANA' ? allGrammar.filter((g) => g.lv === m.targetJlpt) : [];
+    return { vList, kList, pList, gList };
+  };
+
+  const primary = extractModPools(mod);
+  const priorMods = modsIncluded.filter((m) => m.id !== mod.id);
+  const priorVocab = priorMods.flatMap((m) => extractModPools(m).vList);
+  const priorKanji = priorMods.flatMap((m) => extractModPools(m).kList);
+  const priorParticles = priorMods.flatMap((m) => extractModPools(m).pList);
+
+  const questions: BattleQuestion[] = [];
+  const used = new Set<string>();
+
+  for (let i = 0; i < count * 6 && questions.length < count; i++) {
+    // On Certification Exams, ~72% current module, ~28% review of previous modules
+    const isReview = includePrior && priorMods.length > 0 && Math.random() < 0.28;
+    const vPool = isReview && priorVocab.length >= 4 ? priorVocab : primary.vList;
+    const kPool = isReview && priorKanji.length >= 4 ? priorKanji : primary.kList;
+    const pPool = isReview && priorParticles.length >= 3 ? priorParticles : primary.pList.length ? primary.pList : ALL_PARTICLES.filter((p) => p.level === mod.targetJlpt);
+
+    // Pick only a focus that actually has content in this module!
+    const validFocuses = mod.practiceFocus.filter((f) => {
+      if (f === 'vocab' || f === 'listening') return vPool.length >= 4;
+      if (f === 'kanji') return kPool.length >= 4;
+      if (f === 'particle') return pPool.length >= 1;
+      if (f === 'grammar') return primary.gList.length >= 4;
+      return true;
+    });
+    const focus = validFocuses.length ? pickRandom(validFocuses) : 'vocab';
+
+    const raw = buildSingleQuestion({
+      focus,
+      modes: mod.practiceModes,
+      levels: mod.practiceJlpt,
+      kanaPool: ALL_KANA,
+      kanaOnlyListening: false,
+      vocabPool: vPool.length >= 4 ? vPool : primary.vList,
+      kanjiPool: kPool.length >= 4 ? kPool : primary.kList,
+      grammarPool: primary.gList,
+      particlePool: pPool.length ? pPool : ALL_PARTICLES,
+      lang,
+      index: i,
+    });
+    const q = validateQuestion(raw);
+    if (!q) continue;
+    const key = `${q.mode}_${q.audioText || q.promptMain}_${q.correctAnswer}`;
+    if (used.has(key)) continue;
+    used.add(key);
+    questions.push(q);
+  }
+
+  return questions;
+}
+
+function buildKanaQuestion(pool: KanaItem[], modes: ExerciseMode[], index: number, forceMode?: ExerciseMode): BattleQuestion {
+  const uid = `q_kana_${Date.now()}_${index}_${Math.random().toString(36).slice(2, 6)}`;
+  const item = pickRandom(pool);
+  const scriptLabel = item.type === 'hiragana' ? 'HIRAGANA' : 'KATAKANA';
+
+  const wantTyping = forceMode === 'typing' || (!forceMode && modes.includes('typing') && Math.random() < 0.28);
+  const wantListening = forceMode === 'listening' || (!forceMode && modes.includes('listening') && Math.random() < 0.25);
+
+  if (wantTyping) {
+    return {
+      id: uid,
+      mode: 'typing',
+      category: 'kana',
+      level: scriptLabel,
+      promptLabel: `DIGITAÇÃO ${scriptLabel} // DIGITE O ROMAJI`,
+      promptMain: item.char,
+      promptSub: `Aparece em: ${item.sampleWord} (${item.samplePt})`,
+      audioText: item.char,
+      correctAnswer: item.romaji,
+      acceptedAnswers: [item.romaji, item.char, wanakana.toHiragana(item.romaji)],
+      explanation: `${item.char} lê-se "${item.romaji}". Mnemônico: ${item.mnemonic}`,
+      ankiPayload: {
+        type: 'kana',
+        front: item.char,
+        reading: item.char,
+        romaji: item.romaji,
+        back: `Romaji: ${item.romaji} (${item.type})`,
+        extra: `${item.mnemonic} | Ex: ${item.sampleWord} (${item.samplePt})`,
+        audioText: item.char,
+        level: 'KANA',
+      },
+    };
+  }
+
+  if (wantListening) {
+    const sameTypePool = pool.filter((k) => k.type === item.type);
+    const options = uniqueOptions(item.char, sameTypePool.map((k) => k.char));
+    return {
+      id: uid,
+      mode: 'listening',
+      category: 'listening',
+      level: scriptLabel,
+      promptLabel: `AUDIÇÃO ${scriptLabel} // QUAL CARACTERE FOI PRONUNCIADO?`,
+      promptMain: '🔊 [ SINAL DE ÁUDIO ]',
+      promptSub: 'Ouça o som em japonês e escolha o caractere correspondente.',
+      audioText: item.char,
+      options,
+      correctAnswer: item.char,
+      explanation: `O som "${item.romaji}" é escrito ${item.char} (ex: ${item.sampleWord} = ${item.samplePt}).`,
+    };
+  }
+
+  const options = uniqueOptions(item.romaji, pool.map((k) => k.romaji));
+  return {
+    id: uid,
+    mode: 'choice_reading',
+    category: 'kana',
+    level: scriptLabel,
+    promptLabel: `LEITURA ${scriptLabel} // QUAL É O SOM DESTE CARACTERE?`,
+    promptMain: item.char,
+    promptSub: `Palavra de exemplo: ${item.sampleWord} (${item.samplePt})`,
+    audioText: item.char,
+    options,
+    correctAnswer: item.romaji,
+    explanation: `${item.char} = "${item.romaji}". ${item.mnemonic}`,
+    ankiPayload: {
+      type: 'kana',
+      front: item.char,
+      romaji: item.romaji,
+      back: `Leitura: ${item.romaji}`,
+      extra: item.mnemonic,
+      audioText: item.char,
+      level: 'KANA',
+    },
+  };
+}
+
 function buildSingleQuestion(ctx: {
   focus: BattleGeneratorConfig['contentFocus'][number];
   modes: ExerciseMode[];
+  forceMode?: ExerciseMode;
   levels: JlptLevel[];
+  kanaPool: KanaItem[];
+  kanaOnlyListening: boolean;
   vocabPool: VocabItem[];
   kanjiPool: KanjiItem[];
   grammarPool: Awaited<ReturnType<typeof loadGrammar>>;
@@ -125,94 +403,24 @@ function buildSingleQuestion(ctx: {
   lang: 'pt_first' | 'en_first' | 'both';
   index: number;
 }): BattleQuestion | null {
-  const { focus, modes, levels, vocabPool, kanjiPool, grammarPool, particlePool, lang, index } = ctx;
+  const { focus, modes, forceMode, levels, kanaPool, vocabPool, kanjiPool, grammarPool, particlePool, lang, index } = ctx;
   const uid = `q_${Date.now()}_${index}_${Math.random().toString(36).slice(2, 6)}`;
 
   // 1. KANA
   if (focus === 'kana') {
-    const pool = Math.random() < 0.45 ? HIRAGANA_BASIC : Math.random() < 0.75 ? KATAKANA_BASIC : [...HIRAGANA_DAKUTEN, ...ALL_KANA];
-    const item = pickRandom(pool);
-    const wantTyping = modes.includes('typing') && Math.random() < 0.3;
-    const wantListening = modes.includes('listening') && Math.random() < 0.25;
-
-    if (wantTyping) {
-      return {
-        id: uid,
-        mode: 'typing',
-        category: 'kana',
-        level: 'KANA',
-        promptLabel: `HACK TERMINAL // DIGITE O ROMAJI (${item.type.toUpperCase()})`,
-        promptMain: item.char,
-        promptSub: `Palavra de exemplo: ${item.sampleWord} (${item.samplePt})`,
-        audioText: item.char,
-        correctAnswer: item.romaji,
-        acceptedAnswers: [item.romaji, item.char, wanakana.toHiragana(item.romaji)],
-        explanation: `${item.char} = "${item.romaji}". Mnemônico: ${item.mnemonic}`,
-        ankiPayload: {
-          type: 'kana',
-          front: item.char,
-          reading: item.char,
-          romaji: item.romaji,
-          back: `Romaji: ${item.romaji} (${item.type})`,
-          extra: `${item.mnemonic} | Ex: ${item.sampleWord} (${item.samplePt})`,
-          audioText: item.char,
-          level: 'KANA',
-        },
-      };
-    }
-
-    if (wantListening) {
-      const options = uniqueOptions(item.char, pool.map((k) => k.char));
-      return {
-        id: uid,
-        mode: 'listening',
-        category: 'listening',
-        level: 'KANA',
-        promptLabel: `INTERFERÊNCIA AUDITIVA // QUAL ${item.type.toUpperCase()} FOI PRONUNCIADO?`,
-        promptMain: item.char,
-        promptSub: 'Ouça o sinal sonoro e selecione o caractere correspondente.',
-        audioText: item.char,
-        options,
-        correctAnswer: item.char,
-        explanation: `O som "${item.romaji}" corresponde a ${item.char} (${item.sampleWord} = ${item.samplePt}).`,
-      };
-    }
-
-    const options = uniqueOptions(item.romaji, pool.map((k) => k.romaji));
-    return {
-      id: uid,
-      mode: 'choice_reading',
-      category: 'kana',
-      level: 'KANA',
-      promptLabel: `DECODIFICAÇÃO ${item.type.toUpperCase()} // SELECIONE A LEITURA`,
-      promptMain: item.char,
-      promptSub: `Dica: aparece em ${item.sampleWord} (${item.samplePt})`,
-      audioText: item.char,
-      options,
-      correctAnswer: item.romaji,
-      explanation: `${item.char} lê-se "${item.romaji}". ${item.mnemonic}`,
-      ankiPayload: {
-        type: 'kana',
-        front: item.char,
-        romaji: item.romaji,
-        back: `Leitura: ${item.romaji}`,
-        extra: item.mnemonic,
-        audioText: item.char,
-        level: 'KANA',
-      },
-    };
+    return buildKanaQuestion(kanaPool, modes, index, forceMode);
   }
 
   // 2. PARTICLES
-  if (focus === 'particle') {
+  if (focus === 'particle' && particlePool.length > 0) {
     const p = pickRandom(particlePool);
     const ex = pickRandom(p.examples);
-    const useCloze = modes.includes('particle_cloze') || Math.random() < 0.72;
+    const useCloze = forceMode === 'particle_cloze' || modes.includes('particle_cloze') || Math.random() < 0.78;
 
     if (useCloze && ex) {
       const distractorBase = ex.distractors?.length
         ? ex.distractors
-        : particlePool.map((x) => x.particle.split(' ')[0].replace(/（.*）/, ''));
+        : ALL_PARTICLES.map((x) => x.particle.split(' ')[0].replace(/（.*）/, ''));
       const options = uniqueOptions(ex.answer, distractorBase);
       return {
         id: uid,
@@ -229,7 +437,7 @@ function buildSingleQuestion(ctx: {
         ankiPayload: {
           type: 'particle',
           front: p.particle,
-          frontSub: `${p.structure}`,
+          frontSub: p.structure,
           reading: p.reading,
           romaji: p.romaji,
           back: `${p.namePt}: ${p.shortMeaning}`,
@@ -251,7 +459,7 @@ function buildSingleQuestion(ctx: {
       level: p.level,
       promptLabel: `ANÁLISE SINTÁTICA [${p.level}] // FUNÇÃO DA PARTÍCULA`,
       promptMain: p.particle,
-      promptSub: ex ? `Ex: ${ex.ja}` : p.structure,
+      promptSub: ex ? `Uso: ${ex.ja}` : p.structure,
       audioText: ex ? ex.ja : p.reading,
       options,
       correctAnswer: `${p.namePt} — ${p.shortMeaning}`,
@@ -273,7 +481,7 @@ function buildSingleQuestion(ctx: {
   if (focus === 'sentence') {
     const valid = SENTENCE_BUILDER_BANK.filter((s) => levels.includes(s.lv));
     const chosen = valid.length ? pickRandom(valid) : pickRandom(SENTENCE_BUILDER_BANK);
-    if (modes.includes('sentence_order') && Math.random() < 0.7) {
+    if (forceMode === 'sentence_order' || (modes.includes('sentence_order') && Math.random() < 0.78)) {
       let shuffled = shuffle(chosen.blocks);
       if (shuffled.join('') === chosen.blocks.join('') && chosen.blocks.length > 1) {
         shuffled = [...chosen.blocks].reverse();
@@ -283,9 +491,9 @@ function buildSingleQuestion(ctx: {
         mode: 'sentence_order',
         category: 'sentence',
         level: chosen.lv,
-        promptLabel: `RECONSTRUÇÃO SOV [${chosen.lv}] // MONTE A FRASE NA ORDEM CERTA`,
+        promptLabel: `RECONSTRUÇÃO SOV [${chosen.lv}] // MONTE A FRASE EM JAPONÊS`,
         promptMain: chosen.pt,
-        promptSub: 'Clique nos blocos japoneses na sequência gramatical correta.',
+        promptSub: 'Clique nos blocos japoneses na ordem gramatical correta.',
         audioText: chosen.ja,
         sentenceBlocks: shuffled,
         correctBlocks: chosen.blocks,
@@ -302,7 +510,6 @@ function buildSingleQuestion(ctx: {
       };
     }
 
-    // Fallback: Otaku phrase translation
     const ph = pickRandom(OTAKU_PHRASES);
     const options = uniqueOptions(
       ph.pt || ph.en,
@@ -313,7 +520,7 @@ function buildSingleQuestion(ctx: {
       mode: 'choice_meaning',
       category: 'sentence',
       level: 'OTAKU',
-      promptLabel: `TRANSMISSÃO DE AKIHABARA // DECODIFIQUE A FRASE`,
+      promptLabel: `TRANSMISSÃO DE AKIHABARA // TRADUZA A FRASE`,
       promptMain: ph.ja,
       promptFurigana: ph.f,
       audioText: ph.ja,
@@ -338,7 +545,7 @@ function buildSingleQuestion(ctx: {
     const primaryReading = k.kun[0] || k.on[0] || '';
     const roll = Math.random();
 
-    if (modes.includes('typing') && primaryReading && roll < 0.25) {
+    if ((forceMode === 'typing' || (modes.includes('typing') && roll < 0.25)) && primaryReading) {
       const cleanReadings = [...k.kun, ...k.on]
         .map((r) => r.replace(/[-.]/g, '').trim())
         .filter(Boolean);
@@ -353,7 +560,7 @@ function buildSingleQuestion(ctx: {
         mode: 'typing',
         category: 'kanji',
         level: k.lv || 'N5',
-        promptLabel: `HACK DE KANJI [${k.lv}] // DIGITE QUALQUER LEITURA (ON OU KUN)`,
+        promptLabel: `DIGITAÇÃO DE KANJI [${k.lv}] // DIGITE UMA LEITURA (ON OU KUN)`,
         promptMain: k.c,
         promptSub: `Significado: ${meaning} | Traços: ${k.s}`,
         audioText: primaryReading.replace(/[-.]/g, ''),
@@ -372,19 +579,16 @@ function buildSingleQuestion(ctx: {
       };
     }
 
-    if (modes.includes('kanji_decode') && roll < 0.6) {
-      const options = uniqueOptions(
-        k.c,
-        kanjiPool.map((x) => x.c)
-      );
+    if (forceMode === 'kanji_decode' || (modes.includes('kanji_decode') && roll < 0.6)) {
+      const options = uniqueOptions(k.c, kanjiPool.map((x) => x.c));
       return {
         id: uid,
         mode: 'kanji_decode',
         category: 'kanji',
         level: k.lv || 'N5',
-        promptLabel: `IDENTIFICAÇÃO DE KANJI [${k.lv}] // QUAL KANJI CORRESPONDE?`,
+        promptLabel: `IDENTIFICAÇÃO DE KANJI [${k.lv}] // QUAL KANJI TEM ESTE SIGNIFICADO?`,
         promptMain: meaning,
-        promptSub: `Leituras: ${[...k.on.slice(0, 2), ...k.kun.slice(0, 2)].join(' / ') || '—'} | Traços: ${k.s}`,
+        promptSub: `Leituras: ${[...k.on.slice(0, 2), ...k.kun.slice(0, 2)].join(' / ') || '—'} | ${k.s} traços`,
         audioText: primaryReading.replace(/[-.]/g, ''),
         options,
         correctAnswer: k.c,
@@ -401,18 +605,15 @@ function buildSingleQuestion(ctx: {
       };
     }
 
-    const options = uniqueOptions(
-      meaning,
-      kanjiPool.map((x) => formatMeanings(x.pt, x.en, lang, 3))
-    );
+    const options = uniqueOptions(meaning, kanjiPool.map((x) => formatMeanings(x.pt, x.en, lang, 3)));
     return {
       id: uid,
       mode: 'choice_meaning',
       category: 'kanji',
       level: k.lv || 'N5',
-      promptLabel: `DECODIFICADOR DE KANJI [${k.lv}] // SIGNIFICADO`,
+      promptLabel: `SIGNIFICADO DE KANJI [${k.lv}] // O QUE SIGNIFICA ESTE KANJI?`,
       promptMain: k.c,
-      promptSub: `On: ${k.on.slice(0, 2).join('・') || '—'} | Kun: ${k.kun.slice(0, 2).join('・') || '—'} | Radicais: ${k.rad.slice(0, 4).join(' ')}`,
+      promptSub: `On: ${k.on.slice(0, 2).join('・') || '—'} | Kun: ${k.kun.slice(0, 2).join('・') || '—'}`,
       audioText: primaryReading.replace(/[-.]/g, ''),
       options,
       correctAnswer: meaning,
@@ -433,18 +634,15 @@ function buildSingleQuestion(ctx: {
   if (focus === 'grammar' && grammarPool.length >= 4) {
     const g = pickRandom(grammarPool);
     const ex = g.ex?.[0];
-    const options = uniqueOptions(
-      g.m,
-      grammarPool.map((x) => x.m)
-    );
+    const options = uniqueOptions(g.m, grammarPool.map((x) => x.m));
     return {
       id: uid,
       mode: 'choice_meaning',
       category: 'grammar',
       level: g.lv,
-      promptLabel: `PROTOCOLO GRAMATICAL [${g.lv}] // SIGNIFICADO DO PADRÃO`,
+      promptLabel: `GRAMÁTICA [${g.lv}] // QUAL O SIGNIFICADO DESTA ESTRUTURA?`,
       promptMain: g.p,
-      promptSub: ex ? `Ex: ${ex.ja}` : `Estrutura: ${g.fm}`,
+      promptSub: ex ? `Ex: ${ex.ja}` : `Formação: ${g.fm}`,
       audioText: ex ? ex.ja : g.p,
       options,
       correctAnswer: g.m,
@@ -462,29 +660,30 @@ function buildSingleQuestion(ctx: {
     };
   }
 
-  // 6. VOCAB & LISTENING (default / richest bank!)
+  // 6. VOCAB & LISTENING (strictly spoiler-free!)
   if (vocabPool.length >= 4) {
     const v = pickRandom(vocabPool);
     const meaning = formatMeanings(v.pt, v.en, lang, 3);
     const roll = Math.random();
 
-    if (focus === 'listening' || (modes.includes('listening') && roll < 0.25)) {
+    if (focus === 'listening' || forceMode === 'listening' || (modes.includes('listening') && roll < 0.24)) {
+      // Listening hides the Japanese word completely in promptMain! Options show ONLY meanings OR Japanese+meaning
       const options = uniqueOptions(
-        `${v.w} (${meaning})`,
-        vocabPool.map((x) => `${x.w} (${formatMeanings(x.pt, x.en, lang, 2)})`)
+        `${v.w} — ${meaning}`,
+        vocabPool.map((x) => `${x.w} — ${formatMeanings(x.pt, x.en, lang, 2)}`)
       );
       return {
         id: uid,
         mode: 'listening',
         category: 'listening',
         level: v.lv || 'N5',
-        promptLabel: `ATAQUE SONORO [${v.lv}] // OUÇA E IDENTIFIQUE A PALAVRA`,
-        promptMain: v.w,
-        promptSub: 'Pressione [OUVIR] ou [LENTO 0.7x] para escutar o áudio em japonês.',
+        promptLabel: `DESAFIO AUDITIVO [${v.lv}] // ESCUTE E IDENTIFIQUE A PALAVRA`,
+        promptMain: '🔊 [ SINAL DE ÁUDIO EM JAPONÊS ]',
+        promptSub: 'Ouça a pronúncia em japonês (1.0x ou 0.7x) e selecione o que foi falado.',
         audioText: v.w,
         options,
-        correctAnswer: `${v.w} (${meaning})`,
-        explanation: `${v.w} (${v.r} / ${v.rm}) = ${meaning}`,
+        correctAnswer: `${v.w} — ${meaning}`,
+        explanation: `Foi pronunciado: ${v.w} (${v.r} / ${v.rm}) = ${meaning}`,
         ankiPayload: {
           type: 'vocab',
           front: v.w,
@@ -498,7 +697,7 @@ function buildSingleQuestion(ctx: {
       };
     }
 
-    if (modes.includes('typing') && roll < 0.45) {
+    if (forceMode === 'typing' || (modes.includes('typing') && roll < 0.44)) {
       return {
         id: uid,
         mode: 'typing',
@@ -509,12 +708,7 @@ function buildSingleQuestion(ctx: {
         promptSub: `Significado: ${meaning}`,
         audioText: v.w,
         correctAnswer: v.r,
-        acceptedAnswers: [
-          v.r,
-          v.rm.toLowerCase(),
-          wanakana.toRomaji(v.r).toLowerCase(),
-          wanakana.toHiragana(v.r),
-        ],
+        acceptedAnswers: [v.r, v.rm.toLowerCase(), wanakana.toRomaji(v.r).toLowerCase(), wanakana.toHiragana(v.r)],
         explanation: `${v.w} lê-se ${v.r} (${v.rm}) = ${meaning}.`,
         ankiPayload: {
           type: 'vocab',
@@ -529,23 +723,20 @@ function buildSingleQuestion(ctx: {
       };
     }
 
-    if (modes.includes('choice_reading') && v.w !== v.r && roll < 0.68) {
-      const options = uniqueOptions(
-        v.r,
-        vocabPool.map((x) => x.r)
-      );
+    if ((forceMode === 'choice_reading' || (modes.includes('choice_reading') && roll < 0.68)) && v.w !== v.r) {
+      const options = uniqueOptions(v.r, vocabPool.map((x) => x.r));
       return {
         id: uid,
         mode: 'choice_reading',
         category: 'vocab',
         level: v.lv || 'N5',
-        promptLabel: `LEITURA DE VOCABULÁRIO [${v.lv}] // QUAL É O KANA?`,
+        promptLabel: `LEITURA DE PALAVRA [${v.lv}] // COMO SE LÊ EM HIRAGANA?`,
         promptMain: v.w,
         promptSub: `Significado: ${meaning}`,
         audioText: v.w,
         options,
         correctAnswer: v.r,
-        explanation: `${v.w} = ${v.r} (${v.rm}) — ${meaning}`,
+        explanation: `${v.w} lê-se ${v.r} (${v.rm}) — ${meaning}`,
         ankiPayload: {
           type: 'vocab',
           front: v.w,
@@ -558,10 +749,7 @@ function buildSingleQuestion(ctx: {
       };
     }
 
-    const options = uniqueOptions(
-      meaning,
-      vocabPool.map((x) => formatMeanings(x.pt, x.en, lang, 3))
-    );
+    const options = uniqueOptions(meaning, vocabPool.map((x) => formatMeanings(x.pt, x.en, lang, 3)));
     return {
       id: uid,
       mode: 'choice_meaning',
@@ -570,7 +758,7 @@ function buildSingleQuestion(ctx: {
       promptLabel: `VOCABULÁRIO [${v.lv}] // QUAL É O SIGNIFICADO?`,
       promptMain: v.w,
       promptFurigana: v.w !== v.r ? `{${v.w}|${v.r}}` : v.w,
-      promptSub: v.ex?.[0] ? `Exemplo: ${v.ex[0].ja}` : undefined,
+      promptSub: v.ex?.[0] ? `Frase: ${v.ex[0].ja}` : undefined,
       audioText: v.w,
       options,
       correctAnswer: meaning,

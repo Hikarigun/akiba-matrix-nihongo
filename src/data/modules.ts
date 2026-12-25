@@ -12,6 +12,7 @@ export const STUDY_MODULES: StudyModule[] = [
     description:
       'A porta de entrada obrigatória. Domine os 46 Hiragana básicos, sons sonoros (dakuten ゛ / handakuten ゜), combinações yōon (きゃ・しゅ・ちょ), consoante dupla (っ) e vogais longas.',
     unlocksSectorUpTo: 0,
+    kanaFilter: 'hiragana',
     lessons: [
       {
         id: 'm1_l1',
@@ -72,6 +73,7 @@ export const STUDY_MODULES: StudyModule[] = [
     description:
       'O alfabeto dos animes, jogos, menus de restaurantes, tecnologia e palavras estrangeiras (gairaigo). Domine as armadilhas visuais (シ vs ツ, ソ vs ン) e o alongador ー.',
     unlocksSectorUpTo: 0,
+    kanaFilter: 'katakana',
     lessons: [
       {
         id: 'm2_l1',

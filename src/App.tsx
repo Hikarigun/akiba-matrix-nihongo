@@ -58,7 +58,7 @@ const AppShell: React.FC = () => {
   const navItems: { id: AppRoute; label: string; jp: string; icon: React.ReactNode; badge?: number }[] = [
     { id: 'academy', label: 'Academia (Módulos)', jp: '学習', icon: <GraduationCap className="w-4 h-4" /> },
     { id: 'campaign', label: 'Combates Akiba', jp: '冒険', icon: <Map className="w-4 h-4" /> },
-    { id: 'loadout', label: 'Equipamentos & Skills', jp: '装備', icon: <Shield className="w-4 h-4" /> },
+    { id: 'loadout', label: 'Deck, Gear & Skills', jp: '装備', icon: <Shield className="w-4 h-4" /> },
     { id: 'waifus', label: 'Waifu Boutique', jp: '嫁店', icon: <Heart className="w-4 h-4" />, badge: state.ownedWaifus.length || undefined },
     { id: 'dojo', label: 'Dojo & Endless', jp: '道場', icon: <Swords className="w-4 h-4" /> },
     { id: 'encyclopedia', label: 'Enciclopédia & Base', jp: '図鑑', icon: <BookOpen className="w-4 h-4" /> },

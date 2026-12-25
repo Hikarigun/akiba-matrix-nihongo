@@ -15,6 +15,7 @@ import {
   XCircle,
   Swords,
   Sparkles,
+  Eye,
 } from 'lucide-react';
 import { BattleQuestion, KanjiItem, StudyGoalPreset, VocabItem } from '../types';
 import { STUDY_MODULES } from '../data/modules';
@@ -74,6 +75,7 @@ export const AcademyPage: React.FC<Props> = ({ onGoCampaign }) => {
   const [selectedChoice, setSelectedChoice] = useState<string | null>(null);
   const [typingInput, setTypingInput] = useState('');
   const [builtBlocks, setBuiltBlocks] = useState<number[]>([]);
+  const [listeningRevealed, setListeningRevealed] = useState(false);
   const [examCorrect, setExamCorrect] = useState(0);
   const [examResult, setExamResult] = useState<{
     passed: boolean;
@@ -128,12 +130,16 @@ export const AcademyPage: React.FC<Props> = ({ onGoCampaign }) => {
     setSelectedChoice(null);
     setTypingInput('');
     setBuiltBlocks([]);
+    setListeningRevealed(false);
 
     const count = kind === 'exam' ? mod.examQuestionCount : 15;
     const qs = await generateBattleQuestions({
       contentFocus: mod.practiceFocus,
       jlptPool: mod.practiceJlpt,
       modes: mod.practiceModes,
+      kanaFilter: mod.kanaFilter,
+      moduleId: mod.id,
+      includePriorModules: kind === 'exam',
       meaningLang: state.settings.meaningLang,
       count,
     });
@@ -142,6 +148,14 @@ export const AcademyPage: React.FC<Props> = ({ onGoCampaign }) => {
   };
 
   const q = sessionQs[sessionIdx];
+
+  // Auto-speak audio on Listening questions in Academy Practice & Exams
+  useEffect(() => {
+    if ((subTab === 'practice' || subTab === 'exam') && q?.mode === 'listening' && q.audioText && !examResult) {
+      const t = window.setTimeout(() => audioEngine.speakJapanese(q.audioText!), 180);
+      return () => clearTimeout(t);
+    }
+  }, [subTab, q, examResult]);
 
   const handleAnswer = (ok: boolean, chosen?: string) => {
     if (!q || answered !== null) return;
@@ -169,6 +183,7 @@ export const AcademyPage: React.FC<Props> = ({ onGoCampaign }) => {
     setSelectedChoice(null);
     setTypingInput('');
     setBuiltBlocks([]);
+    setListeningRevealed(false);
 
     if (sessionIdx + 1 < sessionQs.length) {
       setSessionIdx(sessionIdx + 1);
@@ -717,22 +732,66 @@ export const AcademyPage: React.FC<Props> = ({ onGoCampaign }) => {
                 <div className="space-y-4">
                   <div className="border border-[#00ff41]/30 bg-[#020c02] p-5 text-center space-y-2">
                     <div className="text-[11px] text-[#7dff9b] uppercase">{q.promptLabel}</div>
-                    <div className="font-jp text-3xl sm:text-4xl font-bold glow-text py-2">
-                      {q.promptFurigana ? (
-                        <FuriganaText text={q.promptFurigana} showFurigana={state.settings.showFurigana} />
-                      ) : (
-                        q.promptMain
-                      )}
-                    </div>
-                    {q.promptSub && <p className="text-xs text-[#00ff41]/80">{q.promptSub}</p>}
-                    {q.audioText && (
-                      <button
-                        type="button"
-                        onClick={() => audioEngine.speakJapanese(q.audioText!)}
-                        className="matrix-btn px-3 py-1 text-xs inline-flex items-center gap-1"
-                      >
-                        <Volume2 className="w-3.5 h-3.5" /> OUVIR (JA-JP)
-                      </button>
+                    {q.mode === 'listening' && !listeningRevealed && answered === null ? (
+                      <div className="py-4 space-y-3">
+                        <div className="text-xs text-[#00ff41]/75 uppercase tracking-widest">
+                          [ SINAL DE ÁUDIO — ESCUTE EM JAPONÊS E ESCOLHA A ALTERNATIVA! ]
+                        </div>
+                        <div className="flex justify-center flex-wrap gap-2">
+                          <button
+                            type="button"
+                            onClick={() => q.audioText && audioEngine.speakJapanese(q.audioText, false)}
+                            className="matrix-btn-solid px-5 py-2.5 text-xs font-bold inline-flex items-center gap-1.5"
+                          >
+                            <Volume2 className="w-4 h-4" /> OUVIR (1.0x)
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => q.audioText && audioEngine.speakJapanese(q.audioText, true)}
+                            className="matrix-btn px-4 py-2.5 text-xs inline-flex items-center gap-1.5"
+                          >
+                            <Volume2 className="w-4 h-4" /> DEVAGAR (0.7x)
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setListeningRevealed(true)}
+                            className="matrix-btn px-3 py-2.5 text-xs inline-flex items-center gap-1"
+                          >
+                            <Eye className="w-4 h-4" /> SEM ÁUDIO? VER TEXTO
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <>
+                        <div className="font-jp text-3xl sm:text-4xl font-bold glow-text py-2">
+                          {q.mode === 'listening' ? (
+                            q.audioText
+                          ) : q.promptFurigana ? (
+                            <FuriganaText text={q.promptFurigana} showFurigana={state.settings.showFurigana} />
+                          ) : (
+                            q.promptMain
+                          )}
+                        </div>
+                        {q.promptSub && <p className="text-xs text-[#00ff41]/80">{q.promptSub}</p>}
+                        {q.audioText && (
+                          <div className="flex justify-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => audioEngine.speakJapanese(q.audioText!, false)}
+                              className="matrix-btn px-3 py-1 text-xs inline-flex items-center gap-1"
+                            >
+                              <Volume2 className="w-3.5 h-3.5" /> OUVIR (JA-JP)
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => audioEngine.speakJapanese(q.audioText!, true)}
+                              className="matrix-btn px-2.5 py-1 text-xs"
+                            >
+                              0.7x
+                            </button>
+                          </div>
+                        )}
+                      </>
                     )}
                   </div>
 

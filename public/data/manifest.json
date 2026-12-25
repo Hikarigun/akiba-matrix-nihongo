@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-25T03:51:29.079Z",
+  "generatedAt": "2026-12-25T04:18:57.922Z",
   "counts": {
     "vocabJlpt": 7811,
     "vocabByLevel": {
@@ -11,11 +11,11 @@
     },
     "vocabPtMatched": 7334,
     "kanjiJlpt": 2383,
-    "kanjiExtra": 10250,
-    "kanjiTotal": 12633,
+    "kanjiExtra": 10249,
+    "kanjiTotal": 12632,
     "grammarTotal": 526,
     "sentencesTotal": 14140,
     "dictionaryTotal": 23726,
-    "dictionaryPtMatched": 21430
+    "dictionaryPtMatched": 21331
   }
 }

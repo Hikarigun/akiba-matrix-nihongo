@@ -16,10 +16,10 @@ Uma aplicação web JRPG com estética minimalista **Matrix (verde fósforo e pr
 - **526 pontos gramaticais JLPT (N5–N1)**, **Tabela de Keigo (敬語)**, **30 Onomatopeias essenciais (擬音語・擬態語)**, **Armadilhas Clássicas do JLPT**, **Conjugação Verbal (12 formas)** e **Contadores (助数詞)**.
 - **14.170 frases de exemplo** (14.140 frases reais do Tatoeba com furigana + 30 frases Otaku/Akihabara em PT-BR) e **226 Kana completos**.
 
-## Mecânicas de RPG Hardcore, Equipamentos, Skills, Metas & Waifus
+## Mecânicas de Card Game Tático, Equipamentos, Skills, Metas & Waifus
 
-- **Combates Hardcore JRPG**: inimigos e 7 Chefes de Akihabara com armadura (`DEF`), alto dano e **Boss Ultimate Timer** — exigindo farm real de conhecimento, evolução de personagem e estratégia.
-- **Arsenal de Equipamentos & Árvore de Habilidades**: 16 equipamentos (Armas, Armaduras e Acessórios) e 6 Habilidades evoluíveis (`Lv.1 → Lv.5`: *Filtro 50/50*, *Scan Neural*, *Overdrive Kotodama*, *Firewall Aegis*, *Heal.exe*, *Quebra de Firewall*).
+- **Combate em Formato Card Game Tático (Deckbuilder Matrix)**: gerencie Energia (`3⚡–4⚡`), compre 5 cartas por turno, leia a **Intenção do Inimigo** (`Ataque`, `Golpe Pesado`, `Blindagem`, `Ultimate Letal`) e escolha estrategicamente suas cartas de **Ataque, Escudo (BLOCK), Cura, Draw, Vulnerável, Enfraquecido, Espinhos e Cartas Assinatura de Waifus** — cada carta é conjurada ao resolver um desafio real de japonês!
+- **Deck Builder, Equipamentos & Árvore de Habilidades**: 12 cartas compráveis na Loja de Cartas + 16 equipamentos (Armas, Armaduras e Acessórios que adicionam cartas exclusivas ao seu Deck!) + 6 Habilidades evoluíveis (`Lv.1 → Lv.5`).
 - **Boutique com 37 Waifus Reais de Anime**: recrute com ¥ (*Megumin, Rem, Kurisu Makise, Frieren, Zero Two, 2B, Saber, Makima, Ai Hoshino, Asuka, Rei, Yor Forger, Mai Sakurajima, Marin Kitagawa, Bocchi, Power, Nezuko, Shinobu, Violet Evergarden, Holo*, etc.) — cada uma com frase japonesa falada, **passivos reais**, **Afinidade (Bond Lv.1→10)** e **Habilidade Ultimate exclusiva em batalha**!
 - **Metas de Estudo Diárias Configuráveis** (*Casual / Dedicado / Hardcore JLPT / Personalizado*) com streak e recompensa diária.
 - **Anki Integrado (algoritmo SM-2 real)** + **Dicionário Offline 23.7k** + **Estatísticas com Heatmap de 84 dias** + **31 Conquistas**.

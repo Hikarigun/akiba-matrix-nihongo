@@ -64,8 +64,13 @@ function cleanMeanings(arr, max = 5) {
   const out = [];
   for (const raw of arr) {
     if (typeof raw !== 'string') continue;
-    const s = raw.trim().replace(/\s+/g, ' ');
+    let s = raw.trim().replace(/\s+/g, ' ');
     if (!s) continue;
+    // Strip noisy parenthetical prefix notes like "(usado para chamar a atenção...)" if followed by real words
+    s = s.replace(/^\([^)]{18,}\)\s*/g, '').trim();
+    if (!s || s.length > 68) continue;
+    // Filter known noisy machine-translation artifacts from old term_banks
+    if (/^(kisai|gadfly|poleiro de aresta|bósnia|grammy \(prêmio\)|máquina de venda automática)/i.test(s)) continue;
     const key = s.toLowerCase();
     if (seen.has(key)) continue;
     seen.add(key);
@@ -74,6 +79,198 @@ function cleanMeanings(arr, max = 5) {
   }
   return out;
 }
+
+// High-accuracy hand-curated PT-BR overrides for the most frequent JLPT N5/N4 textbook words
+const CURATED_PT_OVERRIDES = {
+  '私|わたし': ['eu'],
+  '私|わたくし': ['eu (formal)'],
+  'あなた|あなた': ['você'],
+  '彼|かれ': ['ele', 'namorado'],
+  '彼女|かのじょ': ['ela', 'namorada'],
+  '人|ひと': ['pessoa'],
+  '日本|にほん': ['Japão'],
+  '日本語|にほんご': ['língua japonesa', 'japonês'],
+  '学生|がくせい': ['estudante'],
+  '先生|せんせい': ['professor', 'mestre'],
+  '友達|ともだち': ['amigo'],
+  '名前|なまえ': ['nome'],
+  '仕事|しごと': ['trabalho', 'emprego'],
+  'これ|これ': ['isto (perto de mim)'],
+  'それ|それ': ['isso (perto de você)'],
+  'あれ|あれ': ['aquilo (longe)'],
+  'どれ|どれ': ['qual?'],
+  'ここ|ここ': ['aqui'],
+  'そこ|そこ': ['aí'],
+  'あそこ|あそこ': ['ali / lá'],
+  'どこ|どこ': ['onde?'],
+  '何|なに': ['o quê?'],
+  '誰|だれ': ['quem?'],
+  '今|いま': ['agora'],
+  '今日|きょう': ['hoje'],
+  '明日|あした': ['amanhã'],
+  '昨日|きのう': ['ontem'],
+  '毎日|まいにち': ['todos os dias'],
+  '時間|じかん': ['tempo', 'hora'],
+  '朝|あさ': ['manhã'],
+  '昼|ひる': ['meio-dia', 'tarde'],
+  '夜|よる': ['noite'],
+  '年|とし': ['ano', 'idade'],
+  '行く|いく': ['ir'],
+  '来る|くる': ['vir'],
+  '帰る|かえる': ['voltar para casa'],
+  '食べる|たべる': ['comer'],
+  '飲む|のむ': ['beber'],
+  '見る|みる': ['ver', 'assistir'],
+  '聞く|きく': ['ouvir', 'perguntar'],
+  '話す|はなす': ['falar', 'conversar'],
+  '読む|よむ': ['ler'],
+  '書く|かく': ['escrever'],
+  '買う|かう': ['comprar'],
+  'する|する': ['fazer'],
+  'ある|ある': ['existir / haver (inanimado)'],
+  'いる|いる': ['existir / estar (ser vivo)'],
+  '要る|いる': ['precisar', 'necessitar'],
+  '分かる|わかる': ['entender', 'compreender'],
+  '知る|しる': ['saber', 'conhecer'],
+  '勉強|べんきょう': ['estudo'],
+  '言う|いう': ['dizer', 'falar'],
+  '思う|おもう': ['pensar', 'achar'],
+  '作る|つくる': ['fazer', 'criar', 'construir'],
+  '大きい|おおきい': ['grande'],
+  '小さい|ちいさい': ['pequeno'],
+  '新しい|あたらしい': ['novo'],
+  '古い|ふるい': ['antigo', 'velho'],
+  '良い|いい': ['bom'],
+  'いい|いい': ['bom'],
+  '悪い|わるい': ['ruim', 'mau'],
+  '高い|たかい': ['alto', 'caro'],
+  '安い|やすい': ['barato'],
+  '面白い|おもしろい': ['interessante', 'divertido'],
+  '難しい|むずかしい': ['difícil'],
+  '易しい|やさしい': ['fácil'],
+  '優しい|やさしい': ['gentil', 'amável'],
+  '好き|すき': ['gostar', 'favorito'],
+  '嫌い|きらい': ['não gostar', 'odiar'],
+  '上手|じょうず': ['habilidoso', 'bom em algo'],
+  '下手|へた': ['ruim em algo', 'desajeitado'],
+  '元気|げんき': ['animado', 'saudável'],
+  '静か|しずか': ['silencioso', 'calmo'],
+  '綺麗|きれい': ['bonito', 'limpo'],
+  '有名|ゆうめい': ['famoso'],
+  '水|みず': ['água'],
+  'お茶|おちゃ': ['chá verde'],
+  'ご飯|ごはん': ['arroz cozido', 'refeição'],
+  '食べ物|たべもの': ['comida', 'alimento'],
+  '飲み物|のみもの': ['bebida'],
+  '本|ほん': ['livro'],
+  '映画|えいが': ['filme'],
+  '音楽|おんがく': ['música'],
+  '学校|がっこう': ['escola'],
+  '会社|かいしゃ': ['empresa'],
+  '家|いえ': ['casa'],
+  '駅|えき': ['estação de trem'],
+  '電車|でんしゃ': ['trem elétrico'],
+  '車|くるま': ['carro'],
+  '店|みせ': ['loja'],
+  'お金|おかね': ['dinheiro'],
+  '電話|でんわ': ['telefone'],
+  '手紙|てがみ': ['carta'],
+  '写真|しゃしん': ['foto', 'fotografia'],
+  '天気|てんき': ['clima', 'tempo'],
+  '雨|あめ': ['chuva'],
+  '花|はな': ['flor'],
+  '横|よこ': ['lado', 'horizontal'],
+  '上|うえ': ['em cima', 'acima'],
+  '下|した': ['embaixo', 'abaixo'],
+  '中|なか': ['dentro', 'meio'],
+  '外|そと': ['fora'],
+  '前|まえ': ['frente', 'antes'],
+  '後ろ|うしろ': ['atrás'],
+  '右|みぎ': ['direita'],
+  '左|ひだり': ['esquerda'],
+  '休む|やすむ': ['descansar', 'folgar'],
+  '寝る|ねる': ['dormir'],
+  '起きる|おきる': ['acordar', 'levantar'],
+  '働く|はたらく': ['trabalhar'],
+  '待つ|まつ': ['esperar'],
+  '持つ|もつ': ['segurar', 'possuir'],
+  '取る|取る': ['pegar'],
+  '取る|とる': ['pegar', 'tirar'],
+  '使う|つかう': ['usar', 'utilizar'],
+  '教える|おしえる': ['ensinar', 'informar'],
+  '習う|ならう': ['aprender'],
+  '入る|はいる': ['entrar'],
+  '出る|でる': ['sair'],
+  '開ける|あける': ['abrir'],
+  '閉める|しめる': ['fechar'],
+  '始める|はじめる': ['começar'],
+  '終わる|おわる': ['terminar'],
+  '遊ぶ|あそぶ': ['brincar', 'jogar', 'divertir-se'],
+  '歩く|あるく': ['caminhar', 'andar'],
+  '走る|はしる': ['correr'],
+  '泳ぐ|およぐ': ['nadar'],
+  '一|いち': ['um (1)'],
+  '二|に': ['dois (2)'],
+  '三|さん': ['três (3)'],
+  '四|よん': ['quatro (4)'],
+  '四|し': ['quatro (4)'],
+  '五|ご': ['cinco (5)'],
+  '六|ろく': ['seis (6)'],
+  '七|なな': ['sete (7)'],
+  '七|しち': ['sete (7)'],
+  '八|はち': ['oito (8)'],
+  '九|きゅう': ['nove (9)'],
+  '十|じゅう': ['dez (10)'],
+  '百|ひゃく': ['cem (100)'],
+  '千|せん': ['mil (1.000)'],
+  '万|まん': ['dez mil (10.000)'],
+  '猫|ねこ': ['gato'],
+  '犬|いぬ': ['cachorro'],
+  '山|やま': ['montanha'],
+  '川|かわ': ['rio'],
+  '海|うみ': ['mar'],
+  '空|そら': ['céu'],
+  '世界|せかい': ['mundo'],
+  '言葉|ことば': ['palavra', 'idioma'],
+  '漢字|かんじ': ['kanji'],
+  '質問|しつもん': ['pergunta'],
+  '答え|こたえ': ['resposta'],
+  '問題|もんだい': ['problema', 'questão'],
+  '意味|いみ': ['significado'],
+  '練習|れんしゅう': ['prática', 'treino'],
+  '試験|しけん': ['exame', 'prova'],
+  '経験|けいけん': ['experiência'],
+  '必要|ひつよう': ['necessário'],
+  '可能|かのう': ['possível'],
+  '理由|りゆう': ['razão', 'motivo'],
+  '準備|じゅんび': ['preparação'],
+  '約束|やくそく': ['promessa', 'compromisso'],
+  '意見|いけん': ['opinião'],
+  '関係|かんけい': ['relação', 'conexão'],
+  '説明|せつめい': ['explicação'],
+  '紹介|しょうかい': ['apresentação'],
+  '連絡|れんらく': ['contato'],
+  '相談|そうだん': ['consulta', 'conversa'],
+  '確認|かくにん': ['confirmação'],
+  '決定|けってい': ['decisão'],
+  '計画|けいかく': ['plano', 'planejamento'],
+  '文化|ぶんか': ['cultura'],
+  '歴史|れきし': ['história'],
+  '社会|しゃかい': ['sociedade'],
+  '自然|しぜん': ['natureza'],
+  '技術|ぎじゅつ': ['tecnologia', 'técnica'],
+  '情報|じょうほう': ['informação'],
+  '環境|かんきょう': ['ambiente', 'meio ambiente'],
+  '表現|ひょうげん': ['expressão'],
+  '影響|えいきょう': ['influência', 'impacto'],
+  '結果|けっか': ['resultado'],
+  '目的|もくてき': ['objetivo', 'propósito'],
+  '方法|ほうほう': ['método', 'maneira'],
+  '状況|じょうきょう': ['situação'],
+  '変化|へんか': ['mudança'],
+  '成長|せいちょう': ['crescimento'],
+  '成功|せいこう': ['sucesso'],
+};
 
 async function main() {
   await ensureDirs();
@@ -149,13 +346,15 @@ async function main() {
   console.log(`    Portuguese JMdict mapped: ${ptByWordReading.size} word+reading keys, ${ptByWord.size} kana-only keys`);
 
   const lookupPt = (_jmdictId, word, reading) => {
+    const curated = CURATED_PT_OVERRIDES[`${word}|${reading}`] || CURATED_PT_OVERRIDES[`${word}|${word}`];
+    if (curated) return curated;
     const wr = ptByWordReading.get(`${word}|${reading}`);
-    if (wr) return cleanMeanings(wr.defs, 5);
+    if (wr) return cleanMeanings(wr.defs, 4);
     const wSelf = ptByWordReading.get(`${word}|${word}`);
-    if (wSelf) return cleanMeanings(wSelf.defs, 5);
+    if (wSelf) return cleanMeanings(wSelf.defs, 4);
     if (reading && word === reading) {
       const rOnly = ptByWord.get(reading);
-      if (rOnly) return cleanMeanings(rOnly.defs, 5);
+      if (rOnly) return cleanMeanings(rOnly.defs, 4);
     }
     return [];
   };
@@ -325,9 +524,10 @@ async function main() {
     const lv = levels[i].toUpperCase();
     const outVocab = [];
     for (const v of vocabByLvRaw[i]) {
-      const pt = lookupPt(v.jmdict_id, v.word, v.reading);
+      const readingFixed = v.word === '私' && lv === 'N5' ? 'わたし' : v.reading;
+      const pt = lookupPt(v.jmdict_id, v.word, readingFixed);
       if (pt.length) totalPtMatchedVocab++;
-      const en = cleanMeanings(v.meanings, 5);
+      const en = cleanMeanings(v.meanings, 4);
       const exList = (v.examples || []).slice(0, 2).map((e) => ({
         ja: e.ja,
         f: e.furigana || e.ja,
@@ -350,8 +550,8 @@ async function main() {
       const item = {
         id: v.id,
         w: v.word,
-        r: v.reading,
-        rm: v.romaji || wanakana.toRomaji(v.reading || v.word),
+        r: readingFixed,
+        rm: wanakana.toRomaji(readingFixed || v.word),
         pt,
         en,
         lv,

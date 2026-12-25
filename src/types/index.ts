@@ -145,6 +145,7 @@ export interface StudyModule {
   description: string;
   unlocksSectorUpTo: number; // Campaign sector index unlocked upon passing exam
   lessons: LessonSection[];
+  kanaFilter?: 'hiragana' | 'katakana' | 'all';
   vocabLevel?: JlptLevel;
   vocabSlice?: [number, number]; // slice of priority-sorted vocab to highlight in module
   kanjiLevel?: JlptLevel;
@@ -157,6 +158,58 @@ export interface StudyModule {
   examPassPct: number;
   examXpReward: number;
   examYenReward: number;
+}
+
+// === TACTICAL CARD GAME SYSTEM ===
+export type CardType = 'attack' | 'defense' | 'skill' | 'heal' | 'waifu';
+export type CardRarity = 'COMMON' | 'RARE' | 'EPIC' | 'LEGENDARY';
+
+export interface CombatCardDef {
+  id: string;
+  name: string;
+  jpName: string;
+  type: CardType;
+  rarity: CardRarity;
+  cost: number; // Energy cost (0-3)
+  symbol: string; // Matrix Kanji icon on card
+  source: 'starter' | 'shop' | 'equipment' | 'skill' | 'waifu';
+  sourceLabel?: string;
+  price?: number; // only for shop cards
+  description: string;
+  preferredMode?: ExerciseMode; // e.g., typing for heavy hit, particle_cloze for shield, etc.
+  // Card mechanical effects
+  atkMult?: number; // multiplier on combatStats.atk
+  flatDmg?: number;
+  hits?: number; // multi-hit attacks (e.g., 3 hits)
+  pierceBlock?: boolean; // ignores enemy Block
+  blockGain?: number; // base block (also scales with DEF)
+  defScale?: number; // multiplier on combatStats.def added to block
+  healPct?: number; // % of maxHp
+  drawCards?: number;
+  energyGain?: number;
+  vulnerableTurns?: number; // enemy takes +50% dmg
+  weakTurns?: number; // enemy deals -35% dmg
+  thornsGain?: number; // counter damage when hit
+  lifestealPct?: number; // heals % of dmg dealt
+  comboScale?: number; // extra mult per card played this turn
+  selfDmg?: number; // sacrifice HP for energy/draw
+  keepBlock?: boolean; // retains block next turn
+  waifuId?: string;
+}
+
+export interface CardInstance extends CombatCardDef {
+  uid: string;
+}
+
+export type EnemyIntentType = 'attack' | 'heavy_attack' | 'defend_buff' | 'debuff_attack' | 'ultimate';
+
+export interface EnemyIntent {
+  type: EnemyIntentType;
+  label: string;
+  damage: number;
+  block: number;
+  atkBuff?: number;
+  desc: string;
 }
 
 // === RPG EQUIPMENT, SKILLS & WAIFUS ===
@@ -483,8 +536,9 @@ export interface PlayerState {
   studiedLessons: string[];
   dailyGoals: DailyStudyGoals;
   todayProgress: TodayStudyProgress;
-  // RPG Equipment, Skills & Waifus
+  // RPG Equipment, Skills, Cards & Waifus
   ownedEquipment: string[];
+  ownedCards: string[];
   equipped: {
     weapon: string | null;
     armor: string | null;
